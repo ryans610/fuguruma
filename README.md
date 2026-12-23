@@ -84,7 +84,7 @@ SUB=$(gh api repos/$REPO/actions/oidc/customization/sub --jq .sub_claim_prefix)
 az ad app federated-credential create --id $ID --parameters "{\"name\":\"main\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"$SUB:ref:refs/heads/main\",\"audiences\":[\"api://AzureADTokenExchange\"]}"
 ```
 
-Go back to the Worker in Cloudflare. Under Settings → Variables and Secrets, add `API_ORIGIN` with the Container Apps URL, for example `https://fuguruma-api.xxx.southeastasia.azurecontainerapps.io`.
+Go back to the Worker in Cloudflare. Under Settings → Variables and Secrets, add `API_ORIGIN` with the Container Apps URL, for example `https://fuguruma-api.xxx.southeastasia.azurecontainerapps.io`, then deploy. Do not add it under Settings → Build. Those variables exist only during the build, and `/api` keeps returning 503.
 
 Finally, set a budget alert in Azure. It only sends a notification. It does not stop the service.
 
