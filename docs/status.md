@@ -1,0 +1,93 @@
+# Status and next steps
+
+Last updated: 2026-12-23. Update this file whenever something is finished or verified.
+
+## Verified
+
+| Item | How it was verified |
+|---|---|
+| ISBN validation, author field parsing | `tests/Fuguruma.Core.Checks`, real .NET 10 SDK |
+| Backend build | Real NuGet packages, 0 warnings and 0 errors in both Debug and Release |
+| Every API endpoint, EF Core queries, isolation between two users, connection reuse | `tests/Fuguruma.Api.Tests`, real Postgres 17 and 18, connected as `fuguruma_app`, run on both Windows and Linux. The tests fail when RLS, `TenantInterceptor` or the administrator check is deliberately removed |
+| Google sign-in allowlist, account binding, staying signed in after a restart | Same as above, **with fake Google responses** |
+| API image | Run locally with 0.25 vCPU and 512 MB, ready in about 2 seconds. NCL lookup, adding a book and listing books all work when signed in |
+| Database schema, alias and group search, user isolation, linking and splitting editions, import | Real Postgres 16, 17 and 18, `db/tests/` |
+| Upgrading a database with existing data to 003 | Real Postgres 16, with an owner that is not a superuser |
+| NCL import tool | Unit tests, **with handmade CSV files** |
+| Frontend: scanning, adding, status, editions, aliases, import, themes, 320px layout | `web/tests/smoke.py`, **with a simulated camera and fake API** |
+| Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
+| Backup: export, encrypt, decrypt, restore | Rehearsed locally, never uploaded to Google Drive |
+| Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked. **The API has not been run against it yet** |
+| The three workflows | Syntax checked with actionlint only |
+| No secrets in the contents of the first commit | gitleaks 8.30.1 on the whole directory and the git staging area, 2026-12-23 |
+
+## Never verified
+
+- [ ] Signing in with a real Google account
+- [ ] Actually running the workflows, including whether GitHub can reach the NCL
+- [ ] Whether `keepalive` keeps schedules enabled beyond 60 days (not covered by GitHub's docs, only known after 60 days without commits)
+- [ ] Azure pulling the public GHCR image without signing in
+- [ ] Real NCL CSV files
+- [ ] Azure and Cloudflare deployment
+- [ ] Uploading backups to Google Drive
+- [ ] A real iPhone camera, and Google sign-in after adding to the home screen
+- [ ] A real Readmoo account
+- [ ] ISBN hit rate
+
+## Next steps
+
+Work in order. Do not continue until the previous step passes.
+
+1. ~~Build~~: done
+2. ~~API integration tests~~: done, `tests/Fuguruma.Api.Tests`, added to `deploy.yml`
+3. ~~Container image~~: done. To repeat it locally:
+
+```
+python tools/ncl/build_ncl.py --out tools/ncl/ncl.db --empty
+docker build -t ncl-local tools/ncl
+docker build --build-arg NCL_IMAGE=ncl-local -t fuguruma-api .
+```
+
+### 4. Deploy
+
+Follow `README.md`. **Step 2 of the README (Neon) is done**, so start from step 3. The first deployment stops at "確認映像檔是公開的" (check that the image is public). Make both packages public and re-run it. Then run "更新國圖書目" (update NCL bibliography), which is the earliest way to find out whether GitHub can reach the NCL.
+
+### 5. Test on a real device
+
+iPhone: scan in Safari, add to the home screen, sign in after opening from the home screen, then close and reopen to check it is still signed in.
+
+### 6. Measure the hit rate with 20 books
+
+Include new, old and translated books, comics and foreign-language books. The result sets the next priority:
+
+| Result | Do first |
+|---|---|
+| Most old books are not found | NBINet |
+| Found, but the data often needs correcting | Editing books already in the library |
+| An Excel list already exists | CSV import |
+
+### 7. Import a real Readmoo library once
+
+First check Readmoo's terms of service for restrictions.
+
+## Features not built yet
+
+- Editing books already in the library (for now, delete and add again)
+- CSV import and export
+- Covers in the library list (`cover_url` is stored; the list shows a colored spine instead)
+- NBINet, SMRT, Wikidata, NDL
+- An interface for managing the allowlist of family and friends (SQL for now)
+- Syncing the theme across devices
+- A line of Chinese on the sign-in page for people who do not read Japanese (optional)
+
+## Known issues and limits
+
+- **After removing a user, their existing sign-in still works.** The cookie lasts up to 60 days and is extended by use, and `app_user` is not checked again. Their books are deleted with the account and they cannot see anyone else's, but they can still look up ISBNs and see the shared author and publisher lists. Changing administrator status also takes effect only after signing in again. Suggested fix: check periodically in `OnValidatePrincipal`.
+- **Regular users cannot change a shared alias mapping to "no mapping".** They can only point it at someone else. Clearing a personal setting returns to the shared default.
+- **Scanning an ISBN that already exists only adds a copy.** Changes to the title, series or status in the form are not saved.
+- **Names in `person` and `publisher` have no unique constraint**, so two people with the same name can be created.
+- **`db/*.sql` is not applied to the production database automatically.** Run it by hand before deploying.
+- **Deleting the API image in use on GHCR takes the site down**, because the container pulls it again when it wakes from zero.
+- **The container prints `Cannot load library libgssapi_krb5.so.2` at startup.** This does not affect connections. The slim image has no Kerberos, so Npgsql falls back to a normal connection.
+- **Search has no index** and compares row by row with `position()`. A few thousand books per person is fine. Consider `pg_trgm` at around ten thousand, though it does not help with queries shorter than 3 characters.
+- Scanning was tested with clean barcode images, not with glare, curved surfaces or low light.

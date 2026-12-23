@@ -1,0 +1,186 @@
+# FUGURUMA 積ん読文車
+
+A book catalogue for one person and their family and friends. Scan an ISBN with a phone to add a book. Several pen names can be marked as the same person, several publisher names as the same company, and publishers can belong to a group. Track reading status, link different editions of the same book, and import a Readmoo (讀墨) library.
+
+| Part | Technology | Location |
+|---|---|---|
+| Frontend | Vue 3, Vite, TypeScript, PWA | `web/`, deployed to Cloudflare Pages |
+| Backend | .NET 10 Minimal API, EF Core | `src/`, deployed to Azure Container Apps |
+| Database | Neon Postgres with RLS | `db/` |
+| NCL bibliography | Read-only SQLite, bundled in the image | `tools/ncl/` |
+
+NCL is Taiwan's National Central Library (國家圖書館).
+
+**Not deployed yet.** The build, integration tests and container image all pass locally. See [docs/status.md](docs/status.md) for progress and next steps, and [docs/decisions.md](docs/decisions.md) for the reasons behind the design.
+
+The interface, code comments and workflow names are in Traditional Chinese.
+
+## First-time setup
+
+Replace every `<…>` below with your own value.
+
+### 1. Check that it builds on your computer
+
+```bash
+dotnet build
+dotnet run --project tests/Fuguruma.Core.Checks
+cd web && npm ci && npm run build
+```
+
+### 2. Neon
+
+Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sql`, `db/002_app_role.sql` (replace the password in it first, and do not commit that change) and `db/003_reading_and_editions.sql`, in that order. Then add yourself to the allowlist:
+
+```sql
+insert into app_user (email, is_admin) values ('<your Gmail, lowercase>', true);
+-- Family and friends: insert into app_user (email) values ('<their Gmail, lowercase>');
+```
+
+This is the connection string for the API. Use the **direct** host, without `-pooler` in its name. Otherwise data isolation breaks:
+
+```
+Host=<ep-xxx.ap-southeast-1.aws.neon.tech>;Database=<neondb>;Username=fuguruma_app;Password=<password>;SSL Mode=VerifyFull;Maximum Pool Size=5;Timeout=30
+```
+
+### 3. Cloudflare Pages
+
+Connect this repo. Set Root directory to `web`, Build command to `npm run build` and Output to `dist`. Note the URL, for example `https://fuguruma.pages.dev`. Leave `API_ORIGIN` until step 5.
+
+### 4. Google
+
+In Google Cloud Console, create an OAuth client of type "Web application" with the redirect URI `<Pages URL>/api/auth/callback`. In the same project, enable the Books API, create an API key and restrict it to the Books API.
+
+Publish the OAuth consent screen to production. Do not leave it in "Testing".
+
+### 5. Azure
+
+```bash
+RG=fuguruma; APP=fuguruma-api; REPO=<account>/<repo>
+az group create -n $RG -l southeastasia
+az containerapp env create -n fuguruma-env -g $RG -l southeastasia --logs-destination none
+az containerapp create -n $APP -g $RG --environment fuguruma-env \
+  --image mcr.microsoft.com/k8se/quickstart:latest --ingress external --target-port 8080 \
+  --min-replicas 0 --max-replicas 1 --cpu 0.25 --memory 0.5Gi \
+  --secrets db='<Neon connection string>' google='<Google client secret>' books='<Books API key>' \
+  --env-vars ConnectionStrings__Db=secretref:db Google__ClientSecret=secretref:google GoogleBooks__ApiKey=secretref:books \
+             Google__ClientId='<Google client ID>' PublicOrigin='<Pages URL>'
+```
+
+The images are public on GHCR, so Container Apps can pull them without signing in and no PAT is needed. Step 7 covers making them public.
+
+Let GitHub Actions sign in to Azure with OIDC:
+
+```bash
+ID=$(az ad app create --display-name fuguruma-deploy --query appId -o tsv)
+az ad sp create --id $ID
+az role assignment create --assignee $ID --role Contributor --scope $(az group show -n $RG --query id -o tsv)
+az ad app federated-credential create --id $ID --parameters "{\"name\":\"main\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"repo:$REPO:ref:refs/heads/main\",\"audiences\":[\"api://AzureADTokenExchange\"]}"
+```
+
+Go back to Cloudflare Pages and add the environment variable `API_ORIGIN` with the Container Apps URL, for example `https://fuguruma-api.xxx.southeastasia.azurecontainerapps.io`. Then redeploy once.
+
+Finally, set a budget alert in Azure. It only sends a notification. It does not stop the service.
+
+### 6. GitHub
+
+Settings → Secrets and variables → Actions.
+
+| Type | Name | Value |
+|---|---|---|
+| Variable | `AZURE_RESOURCE_GROUP`, `AZURE_CONTAINERAPP` | `fuguruma`, `fuguruma-api` |
+| Secret | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | `$ID` from step 5, and the two values from `az account show` |
+| Secret | `BACKUP_DATABASE_URL` | Direct URL of the Neon **owner** account (`postgresql://…`) |
+| Secret | `BACKUP_PASSPHRASE` | A long passphrase of your choice, also stored elsewhere. Without it, backups cannot be decrypted |
+| Secret | `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, `GDRIVE_TOKEN` | See below |
+
+For `GDRIVE_*`, enable the Drive API in the same Google project and create an OAuth client of type "Desktop app". Then run this on your own computer:
+
+```bash
+rclone authorize drive '<client ID>' '<client secret>' --drive-scope drive.file
+```
+
+Save the whole JSON it prints as `GDRIVE_TOKEN`.
+
+### 7. Start using it
+
+1. Before the first push, scan the git history with [gitleaks](https://github.com/gitleaks/gitleaks) and check that commits use your GitHub noreply email. Once public, this cannot be undone:
+
+   ```bash
+   gitleaks git --redact .
+   git log --format='%ae %ce' | sort -u
+   ```
+2. Push to `main`. The "部署 API" (deploy API) workflow runs automatically. The first run stops at "確認映像檔是公開的" (check that the image is public). This is expected, because new GHCR packages are private by default.
+3. On your GitHub profile, open Packages and make both `<repo>/api` and `<repo>/ncl` public: Package settings → Danger Zone → Change visibility → Public. This is needed only once, and **a public package cannot be made private again**. Then re-run the failed job.
+4. Run the "更新國圖書目" (update NCL bibliography) workflow manually with `legacy_from` set to `202401`. It triggers another deployment when it finishes.
+5. On an iPhone, open the Pages URL in Safari, then Share → Add to Home Screen.
+
+### Disabled schedules
+
+GitHub disables schedules in a public repo after 60 days without activity. The monthly "更新國圖書目" workflow re-enables its own schedule and the backup schedule, so normally there is nothing to do.
+
+If GitHub notifies you that a workflow was disabled, open it on the Actions page and choose Enable workflow. The NCL list only covers the last 12 months, so a long gap means missing data.
+
+## Local development
+
+```bash
+cd src/Fuguruma.Api
+dotnet user-secrets init
+dotnet user-secrets set ConnectionStrings:Db '<connection string>'
+dotnet user-secrets set Google:ClientId '<ID>'
+dotnet user-secrets set Google:ClientSecret '<secret>'
+dotnet run                 # http://localhost:5080
+cd ../../web && npm run dev  # http://localhost:5173
+```
+
+Also add `http://localhost:5173/api/auth/callback` to the Google client's redirect URIs.
+
+## Restoring a backup
+
+```bash
+gpg --decrypt fuguruma-….dump.gpg > db.dump
+pg_restore --no-owner --dbname='<owner URL of the new database>' db.dump
+```
+
+`fuguruma_app` is a database role and is not part of the backup. Before restoring to a new Neon project, run the first statement of `db/002_app_role.sql` (`create role`).
+
+## Importing a Readmoo library
+
+Readmoo has no public export feature. The app's "匯入讀墨" (import Readmoo) page provides a bookmarklet (`web/public/readmoo-export.js`). Run it on your library page while signed in. It reads the library cache that the Readmoo web app keeps in the browser and downloads it as JSON, which you then upload here.
+
+- It does not read passwords or sign-in credentials, send requests, or touch book files.
+- Imports can be repeated. Books are matched by Readmoo library ID, so there are no duplicates. Reading status only moves forward, never back.
+- A book with the same ISBN as an existing one is added under that book.
+- Readmoo's "abandoned" and "want to read" both count as unread. Borrowed books are not imported.
+- This is an internal format of the Readmoo website, not a public interface. The bookmarklet may need changes after a redesign.
+
+## Themes and assets
+
+- There are five Japanese themes: 朱印 (default), 桜鼠, 利休, 柿渋 and 浅葱. Users switch on the settings page, and each device remembers its own choice. Light or dark mode follows the system.
+- Colors are defined in `design/scripts/themes.py`. Running `build_assets.py` generates `web/src/palettes.css`. A new theme must also be registered in `web/src/theme.ts`.
+- The home screen icon is always 朱印, because iOS does not update an icon once it is on the home screen.
+- The logo, library seal, spare motifs, wordmark and exploration material are in [design/](design/README.md).
+
+## Design highlights
+
+- **Aliases never change the original data.** A book links to the name printed on it, and that name links to the real person or publisher. Removing the mapping restores the original state.
+- **Mappings made by an administrator are the default for everyone.** Mappings made by other users affect only themselves. Only administrators can set publisher groups.
+- **Reading status belongs to the work.** Paper, ebook, old and new editions of one book share a `work`. Linking keeps the furthest progress, and after a split each keeps its own. The system only suggests possible matches and never merges them automatically.
+- **Data isolation has two layers**: EF Core query filters and Postgres RLS. `db/tests/` checks this before every deployment.
+- **The database schema is managed as SQL files**, not EF migrations, because RLS, views and search functions need SQL anyway. To change the schema, add `004_….sql` and update `Entities.cs` to match.
+- **NCL data has no series field**, so series must be entered by hand.
+- **The NCL list only covers the last 12 months**, so each month is added to the existing data. After a gap of more than 12 months, the months in between cannot be recovered.
+
+## Data sources
+
+National Central Library, "[臺灣出版新書預告書訊](https://data.gov.tw/dataset/6730)" (upcoming books published in Taiwan), used under the Open Government Data License, version 1.0 (政府資料開放授權條款第 1 版). Google Books and Open Library are also used. The images on GHCR contain processed NCL data, which stays under that license and is not covered by the MIT license below.
+
+## License
+
+The code is licensed under [MIT](LICENSE). The following are **not** covered by MIT, and all rights are reserved:
+
+- Everything under `design/`, including the generator scripts
+- App icons: `icon.svg` and all `.png` files in `web/public/`
+- Logo, library seal and wordmark graphics in the code: `AppLogo.vue`, `LibrarySeal.vue` and `Wordmark.vue` in `web/src/components/`
+- The names "FUGURUMA" and "積ん読文車"
+
+If you publish your own version, replace the names and these graphics.

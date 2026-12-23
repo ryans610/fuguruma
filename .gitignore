@@ -1,0 +1,15 @@
+bin/
+obj/
+node_modules/
+dist/
+*.db
+*.tmp
+__pycache__/
+.vs/
+.idea/
+*.user
+.env*
+appsettings.*.local.json
+*.dump
+*.gpg
+.neon

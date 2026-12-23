@@ -1,0 +1,228 @@
+# Decision record
+
+Compiled from discussions on 2026-12-23. Free quotas, prices and support periods were looked up that day. **Check them again before basing a decision on them.**
+
+Meaning of "Decided by":
+
+- **Owner**: explicitly decided
+- **Default**: follows a recommendation that has not been explicitly confirmed. Free to change
+
+## Summary
+
+| Item | Decision | Decided by |
+|---|---|---|
+| Build or use an existing system | Build | Owner |
+| Users | The owner and a few family members and friends | Owner |
+| Backend | .NET ecosystem | Owner |
+| Frontend | Vue | Owner |
+| Hosting | Free | Owner |
+| NCL bibliography | Built into a read-only SQLite file by GitHub Actions, bundled in the image | Owner |
+| Name | Fuguruma for the repo and namespace | Owner |
+| Title | Main title FUGURUMA, subtitle 積ん読文車 | Owner |
+| Reading status | Finished, reading, unread | Owner |
+| Linking editions of the same book | Yes | Owner |
+| Colors | 朱印 as the main theme, four other Japanese palettes to switch to | Owner |
+| Logo | J4 half-submerged wheel (片輪車); J1, J2 and J3 kept as assets | Owner |
+| Database | Neon Postgres | Owner |
+| Public or private repo | Public | Owner |
+| License | MIT for code only; excludes `design/`, app icons and the name | Owner |
+| GHCR images | Public | Owner |
+| Language of documents and commit messages | English; interface and code comments stay in Traditional Chinese | Owner |
+| Backend version and framework | .NET 10, Minimal API, EF Core | Default |
+| Backend and frontend hosting | Azure Container Apps, Cloudflare Pages | Default |
+| Sign-in | Google sign-in + email allowlist | Default |
+| Wordmark font | Zen Antique | Default |
+
+NCL is Taiwan's National Central Library (國家圖書館).
+
+## Requirements and choice of system
+
+Original requirements: list and search both paper books and ebooks; authors, publishers and series; ISBN scanning by phone; marking different publisher names as the same company; publisher groups; marking several author names as the same person. Added later: reading status, edition linking and Readmoo import.
+
+### No existing system
+
+None of the systems examined meets all of these. The biggest gap is publisher groups.
+
+| System | Why not |
+|---|---|
+| CLZ Books | Aliases can only be "merged", which loses the name printed on the book; no group feature found |
+| mybibli | Docs mention only USB scanners, and no aliases |
+| Koha | Built for libraries, too heavy |
+| Memento Database | The earliest suggestion. Tables can be related freely, but the free version is limited, so building our own won |
+| Pinakes (fabiodalez-dev) | Open source, with series, ebooks and publisher merging; no Chinese interface |
+
+**An alias is not a merge.** The whole data model starts from this.
+
+## Technology stack
+
+### Backend: .NET 10, not .NET 11
+
+Both are supported until 2028-11-14 (10 is LTS, 11 is STS). .NET 10 was chosen because its packages are more mature.
+
+### Data access: EF Core plus handwritten SQL files
+
+The schema is managed in `db/*.sql`, not EF migrations. RLS, views and search functions need SQL anyway, and managing the schema in two places invites inconsistency. The cost is keeping `Entities.cs` in sync by hand.
+
+Complex logic (search, import, edition linking) lives in Postgres functions. Importing 1,200 books takes about 0.3 seconds in one transaction.
+
+### Frontend: a PWA with Vue 3 + Vite + TypeScript
+
+- Also considered: React, Blazor WASM (large first load, and scanning still needs JS) and .NET MAUI (keeping it on an iPhone long-term requires the annual Apple developer fee). Vue was chosen.
+- A PWA needs no app store release.
+- Pinia was planned, but there turned out to be very little shared state, so it was not added.
+
+### Scanning: `barcode-detector`
+
+As of 27.2, iOS Safari still disables the native `BarcodeDetector` by default, so a replacement package based on ZXing WASM is used. The wasm is served from this site and does not depend on a CDN. Only barcodes starting with 978 or 979 with a valid check digit are accepted, so the price barcode next to the ISBN is ignored.
+
+### Frontend and backend domains: a Pages Function proxies `/api`
+
+Safari blocks third-party cookies, so sign-in fails when the frontend and backend are on different domains. With the proxy, the browser sees only one domain. The backend uses `PublicOrigin` to restore the public URL, which keeps Google's `redirect_uri` correct.
+
+### Sign-in
+
+Google sign-in, with the `app_user` table as the allowlist. The first sign-in binds the Google account ID. After that, only the ID counts, not the email.
+
+Cookie keys are stored in Postgres. The container scales to zero, and without stored keys everyone would be signed out each time it wakes.
+
+## Database: Neon, not Azure SQL
+
+Azure SQL was considered for its larger free storage. The conclusion: **storage is not the bottleneck, compute hours are**.
+
+| | Neon | Azure SQL |
+|---|---|---|
+| Free storage | 1 GB | 32 GB |
+| Monthly uptime at the smallest size | 400 hours (0.25 CU) | About 55 hours (0.5 vCore) |
+| Idle time before suspending | 5 minutes | Fixed at 15 minutes on the free offer, and still billed |
+| 10-minute sessions per day for everyone combined, with no overlap | About 53 | About 4 |
+| When the quota runs out | Stops until the next cycle, no charge | Stops until next month, or switches to paid |
+
+- Compute is fixed at 0.25 CU with no autoscaling. Neon's default maximum of 2 CU would use up the free hours faster.
+- Storage needs: user data is about 1 KB per book. Five people with 2,000 books each come to about 10 MB.
+- Supabase's free plan pauses after 7 idle days and must be resumed by hand, so it was ruled out.
+- Neon's free plan can only restore changes from the last 6 hours, so there is a separate weekly backup.
+- **When to switch to Azure SQL**: if T-SQL, SSMS or Managed Identity is wanted and use is very sporadic. But much of the logic is now in Postgres functions and RLS, so switching means a rewrite, not just a different provider.
+
+Sources: [Neon plans](https://neon.com/docs/introduction/plans), [Azure SQL free offer](https://learn.microsoft.com/en-us/azure/azure-sql/database/free-offer?view=azuresql)
+
+### Google Drive and Sheets
+
+Both were evaluated as a database.
+
+- **Drive**: only whole files can be accessed, with no indexes, SQL or transactions. **Used for backups.**
+- **Sheets**: no row-level permissions, a limit on reads per minute (300 for the whole project), and relations must be assembled by hand. The core need is relational queries, so it is a poor fit.
+- Service accounts have no storage quota on a personal Drive, so backups use the owner's own OAuth, limited to `drive.file`.
+- While an OAuth app is in "Testing", its refresh token expires after 7 days, so it must be published to production.
+
+## NCL bibliography as SQLite
+
+- Trimmed to 5 fields and looked up only by ISBN, 143,000 records come to an estimated 28 MB. Search indexes on title, author and publisher would bring it to about 167 MB (simulated data, Postgres 16). Scanning does not need search, so they are not built.
+- Bundled in the image, so lookups use none of Neon's storage or hours.
+- Built as a separate data image placed below the application layer, so ordinary code changes do not upload it again.
+- Each month is added to the previous version, because the source lists only the last 12 months. See [data-sources.md](data-sources.md) for details.
+
+## Deployment
+
+### Azure Container Apps
+
+The free quota is 180,000 vCPU-seconds and 2 million requests per month, or about 200 hours at 0.25 vCPU. **Going over costs money**, so `max-replicas=1` and a budget alert are set. The alert only notifies and does not stop anything.
+
+Not chosen: Render takes about 1 minute to wake. An Oracle Cloud VM does not sleep but must be maintained, and may be reclaimed when idle. Cloud Run is comparable, with no clear advantage.
+
+Images are on GHCR, because Azure Container Registry is free for only 12 months.
+
+### GitHub: public repo
+
+The original plan was private. It changed to public on 2026-12-23. Nothing had been pushed yet, so there was no old history to clean.
+
+- Going public cannot be undone. So `gitleaks` runs before the first push, the docs contain no personal information, and commits use a noreply email.
+- **Actions logs are public too.** Backups are not stored as artifacts, connection details are not printed, and `pull_request_target` is not used.
+- Public repos use no Actions minutes on standard runners.
+- Secrets stay as repository secrets, and Azure trusts only `main` through OIDC. Branch protection and Environments are also available on public repos and can be added when needed.
+
+**License.** `LICENSE` keeps the original MIT text so that GitHub recognizes it. The exclusions are listed in `README.md` and `design/README.md`. `design/scripts/` is excluded as well. The `web/src/palettes.css` it generates is part of the code and is covered by MIT.
+
+**Public images.** With no PAT, an expired PAT can no longer stop the container from waking from zero. The images contain only compiled code and NCL open data. Settings and secrets all come from Container Apps. New GHCR packages are private by default and can only be changed on the website, so `deploy.yml` checks that the image can be pulled without signing in before it updates Azure. A public package cannot be made private again.
+
+**Schedules disabled after 60 days.** GitHub disables schedules in a public repo after 60 days without activity. Backups would stop, and NCL data would have gaps after more than 12 months. So `ncl-monthly.yml` re-enables both schedules every month through the official API:
+
+- It is a separate job, so it runs even if the NCL update fails. Running monthly gives at least one chance in every 60 days.
+- **GitHub's docs do not say that this resets the timer.** The basis is [gh-workflow-keepalive](https://github.com/liskin/gh-workflow-keepalive), which does the same. If it does not work, trigger the workflows on a schedule from outside the repo.
+- No automatic empty commits, because they clutter the history and need `contents: write`.
+- No third-party action, because it is a single API call. Another common one, `keepalive-workflow`, has been blocked by GitHub for violating its terms of service.
+
+Sources: [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions), [Packages billing](https://docs.github.com/en/billing/concepts/product-billing/github-packages), [package visibility](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility), [disabled schedules](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)
+
+## Data model
+
+```
+book ─ book_author ─ author_name ─ person
+  ├── publisher_name ─ publisher ─ publisher_group
+  ├── series (+ series_no)
+  ├── work (reading status)
+  └── copy (paper/ebook, platform, location)
+```
+
+- **Shared**: author and publisher names, mappings, groups and the ISBN lookup cache. **Separate for each user**: books, works, copies, series and personal overrides.
+- **Aliases have one shared default, which each user can override.** Only administrators can change the default. Otherwise one person's mistake would affect everyone.
+- **Two layers: RLS and EF query filters.** If one is missed somewhere, the other still protects the data.
+- **Reading status belongs to the work.** Finishing the paper book also counts for the ebook. Linking keeps the furthest progress, and after a split each keeps its own.
+- **Editions are not merged automatically**, because similar titles do not mean the same book. Volumes marked （上） and （下） are excluded.
+- **The same ISBN never creates a second book**, only another copy.
+
+## Readmoo import: a bookmarklet
+
+No publicly available API was found. Instead, the user runs a bookmarklet on their library page while signed in. It reads the library cache in the browser and downloads JSON, which the user then uploads.
+
+- It does not read passwords or credentials, send requests, or touch book contents.
+- Books are matched by Readmoo library ID, so imports can be repeated. Status only moves forward, never back.
+- Crawling or signing in on the user's behalf was ruled out, because it means storing their credentials and breaks easily.
+- Risk: this is an internal Readmoo format and may stop working after a redesign. The terms of service page could not be opened at the time. **Check it for restrictions before use.**
+
+## Name
+
+Process: Greek and Roman mythology → other mythologies → excluding Chinese mythology → checking for name clashes → Fuguruma.
+
+A 文車 (ふぐるま, fuguruma) is a cart for carrying books. The name comes from one of the candidates, the yōkai 文車妖妃 (Fuguruma Yōhi). It was chosen because it had the fewest clashes and relates directly to books. `fuguruma` is unused on npm, PyPI and crates.io. GitHub has one ebook reader of the same name with 0 stars. **NuGet, domains and trademarks were not checked.**
+
+| Name | Main reason against |
+|---|---|
+| Clio | Well-known legal software |
+| Pinakes | A library system already has this name |
+| Seshat | Already a book search tool and several projects; the best thematic fit and the second choice |
+| Nabu | Nabu Casa (Home Assistant) |
+| Proteus, Cadmus, Argus, Mimir, Munin | All names of well-known software |
+| Carmenta | Package name is free, but a geographic information SDK company has the same name |
+| Nisaba, Ogma, Muninn, Mneme, Sibylla, Eunomia, Polymatheia, Minerva, Mnemosyne | All have projects of the same name |
+
+Display names considered: 文車＋ふぐるま, ふぐるま, 文ぐるま, 文くら, つんどく. The final choice was **FUGURUMA／積ん読文車**:
+
+- Everyone can read the Latin letters, and they also show how to pronounce 文車.
+- 積ん読 (tsundoku) means buying books and letting them pile up unread, with some self-deprecating humor.
+- 積ん読文車 is a coined compound. 積ん読の文車 would be more natural Japanese, but sounds less like a brand.
+
+## Visual design
+
+Assets and scripts are in [design/](../design/README.md). Only the reasons are recorded here.
+
+### Colors: 朱印
+
+Library seals are traditionally stamped on books in vermilion, which makes this the best thematic fit. The neutral background does not compete with book covers.
+
+- The five palettes of round one (青瓷, 朱漆, 藍染, 藤萌黃, 山吹墨) were removed from the app. Their colors are kept in `design/archive/palettes/`.
+- Round two moved to a Japanese style: 朱印, 桜鼠, 利休, 柿渋 and 浅葱. 朱印 and 桜鼠 were picked first. In the end 朱印 became the main theme, and the other four became themes to switch to.
+- Colors come from traditional Japanese colors, some adjusted for contrast. All text contrast meets WCAG AA, checked by `build_assets.py`.
+- The theme is stored only on each device, and light or dark mode follows the system. The home screen icon is always 朱印, because iOS does not update an icon once it is on the home screen.
+
+### Logo: J4 half-submerged wheel (片輪車)
+
+片輪車 is a traditional pattern in Japanese lacquerware: a cart wheel half submerged in flowing water. Here the waves are drawn as open book pages, which brings together books, a cart and a Japanese style. It has few lines and stays clear at small sizes.
+
+Four rounds of exploration:
+
+1. Three directions: a box cart, the book as a cart, and a wheel from the character 文
+2. Eight combinations of parts for "the book as a cart", plus 8 versions in 3D. 3D was later dropped
+3. Japanese motifs J1–J8. J4 was chosen, and J1, J2 and J3 were kept
+4. Wordmarks T1–T4. T2 (Zen Antique) was chosen, because its stronger brush character best matches the thick lines of J4. It is converted to outlines, so no font is loaded
+
+Everything was drawn from scratch in code, without ready-made artwork. **No trademark or similar-image search has been done, and the patterns have not been checked against historical sources.** The repo is going public **without this check having been done before the push**. It must be done before registering a trademark.
