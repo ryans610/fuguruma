@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import { api, messageOf } from '../api'
 import AppLogo from '../components/AppLogo.vue'
 import LibrarySeal from '../components/LibrarySeal.vue'
+import PageHeader from '../components/PageHeader.vue'
 import Wordmark from '../components/Wordmark.vue'
 import { setTheme, theme, themes } from '../theme'
 
@@ -14,7 +15,7 @@ async function logout() {
 
 <template>
   <main>
-    <header class="bar"><h1>設定</h1></header>
+    <PageHeader title="設定" />
     <section>
       <h2>主題</h2>
       <div class="themes" role="radiogroup" aria-label="主題">

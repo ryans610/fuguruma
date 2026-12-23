@@ -6,7 +6,8 @@ namespace Fuguruma.Api.Endpoints;
 
 /// <summary>TargetId：併到現有的人／出版社。NewName：建立新的。兩者都空：取消對應。</summary>
 public sealed record LinkInput(Guid[] NameIds, Guid? TargetId, string? NewName);
-public sealed record GroupInput(string? GroupName);
+/// <summary>GroupName 是空的：移出集團。</summary>
+public sealed record GroupInput(Guid[] NameIds, string? GroupName);
 
 /// <summary>管理員改的是全體共用的預設值；其他人改的只影響自己（override）。</summary>
 public static class AliasEndpoints
@@ -71,18 +72,32 @@ public static class AliasEndpoints
             return Results.NoContent();
         });
 
-        api.MapPut("/publishers/{id:guid}/group", async (Guid id, GroupInput r, AppDb db, ICurrentUser me, CancellationToken ct) =>
+        api.MapPost("/publishers/group", async (GroupInput r, AppDb db, ICurrentUser me, CancellationToken ct) =>
         {
             if (!me.IsAdmin) return Results.Problem("只有管理員能設定集團", statusCode: 403);
-            var pub = await db.Publishers.FirstOrDefaultAsync(p => p.Id == id, ct);
-            if (pub is null) return Results.NotFound();
-            if (r.GroupName?.Trim() is not { Length: > 0 } name) pub.GroupId = null;
-            else
+            var ids = r.NameIds.Distinct().ToList();
+            var names = await db.PublisherNames.Where(n => ids.Contains(n.Id)).ToListAsync(ct);
+            PublisherGroup? group = null;
+            if (r.GroupName?.Trim() is { Length: > 0 } name)
             {
-                var g = await db.PublisherGroups.FirstOrDefaultAsync(g => g.Name == name, ct);
-                if (g is null) db.PublisherGroups.Add(g = new PublisherGroup { Name = name });
-                pub.GroupId = g.Id;
+                group = await db.PublisherGroups.FirstOrDefaultAsync(g => g.Name == name, ct);
+                if (group is null) db.PublisherGroups.Add(group = new PublisherGroup { Name = name });
             }
+
+            var linked = names.Where(n => n.PublisherId is not null).Select(n => n.PublisherId!.Value).ToList();
+            var publishers = await db.Publishers.Where(p => linked.Contains(p.Id)).ToListAsync(ct);
+            // 集團掛在出版社上，還沒對應的名稱要先有出版社；移出集團時不需要
+            var free = group is null ? [] : names.Where(n => n.PublisherId is null).ToList();
+            var freeNames = free.Select(n => n.Name).ToList();
+            var sameName = await db.Publishers.Where(p => freeNames.Contains(p.Name)).ToListAsync(ct);
+            foreach (var n in free)
+            {
+                var p = sameName.FirstOrDefault(p => p.Name == n.Name);
+                if (p is null) db.Publishers.Add(p = new Publisher { Name = n.Name });
+                n.PublisherId = p.Id;
+                publishers.Add(p);
+            }
+            foreach (var p in publishers) p.GroupId = group?.Id;
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });

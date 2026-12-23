@@ -167,6 +167,7 @@ book ─ book_author ─ author_name ─ person
 ```
 
 - **Shared**: author and publisher names, mappings, groups and the ISBN lookup cache. **Separate for each user**: books, works, copies, series and personal overrides.
+- **Groups belong to the publisher, not to the printed name.** Putting an unmapped name in a group first creates a publisher with the same name.
 - **Aliases have one shared default, which each user can override.** Only administrators can change the default. Otherwise one person's mistake would affect everyone.
 - **Two layers: RLS and EF query filters.** If one is missed somewhere, the other still protects the data.
 - **Reading status belongs to the work.** Finishing the paper book also counts for the ebook. Linking keeps the furthest progress, and after a split each keeps its own.

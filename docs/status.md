@@ -14,12 +14,12 @@ Last updated: 2026-12-24. Update this file whenever something is finished or ver
 | Database schema, alias and group search, user isolation, linking and splitting editions, import | Real Postgres 16, 17 and 18, `db/tests/` |
 | Upgrading a database with existing data to 003 | Real Postgres 16, with an owner that is not a superuser |
 | NCL import tool | Unit tests, **with handmade CSV files** |
-| Frontend: scanning, adding, status, editions, aliases, import, themes, 320px layout | `web/tests/smoke.py`, **with a simulated camera and fake API** |
+| Frontend: scanning, adding, status, editions, aliases, publisher groups, import, themes, 320px layout | `web/tests/smoke.py`, **with a simulated camera and fake API** |
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
 | Backup: export, encrypt, decrypt, restore | Rehearsed locally, never uploaded to Google Drive |
 | Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked |
 | Production site: Cloudflare Worker, Azure Container Apps, Neon | Set up by hand on 2026-12-24. The API answers through the Worker, signed-out requests get 401, and the administrator signed in with a real Google account. Container Apps pulled the public GHCR image without signing in. The owner also imported a real Readmoo library there. **Scanning and ISBN lookup have not been tried there yet** |
-| `deploy.yml` up to the Azure sign-in | First run on GitHub, 2026-12-24: all tests pass, both images are built and pushed, and both can be pulled without signing in |
+| `deploy.yml` | Full run on GitHub, 2026-12-24: tests, images, Azure sign-in through OIDC, and the new revision starts |
 | `/api` proxy in `web/worker.ts` | Run locally with `wrangler dev` in front of the real API: JSON, POST, the sign-in redirect, the callback as a page navigation, and the home page for other paths |
 | `ncl-monthly.yml`, `backup.yml` | Syntax checked with actionlint only |
 | No secrets in the first push | gitleaks 8.30.1 on the full git history (7 commits), 2026-12-24 |
@@ -27,7 +27,6 @@ Last updated: 2026-12-24. Update this file whenever something is finished or ver
 ## Never verified
 
 - [ ] Running the NCL update and backup workflows, including whether GitHub can reach the NCL
-- [ ] The Azure steps of `deploy.yml`
 - [ ] Whether `keepalive` keeps schedules enabled beyond 60 days (not covered by GitHub's docs, only known after 60 days without commits)
 - [ ] Real NCL CSV files
 - [ ] Scanning and looking up books on the production site, including Google Books with the real key
@@ -52,7 +51,7 @@ docker build --build-arg NCL_IMAGE=ncl-local -t fuguruma-api .
 
 ### 4. Deploy
 
-Follow `README.md`. **Step 2 of the README (Neon) is done**, and so are steps 3 and 4, plus step 5 except the GitHub OIDC sign-in. The site is online. `deploy.yml` stops at the Azure sign-in until OIDC and step 6 are done, so the API is not updated by a push yet. After it passes, run "更新國圖書目" (update NCL bibliography), which is the earliest way to find out whether GitHub can reach the NCL.
+Follow `README.md`. **Steps 2 to 5 of the README are done**, and so are the Azure values in step 6. The site is online and `deploy.yml` updates the API. It runs only when a push changes the paths listed in the file. The backup secrets in step 6 are still missing, so there are no backups yet. Next, run "更新國圖書目" (update NCL bibliography), which is the earliest way to find out whether GitHub can reach the NCL.
 
 ### 5. Test on a real device
 

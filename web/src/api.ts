@@ -64,7 +64,8 @@ export const api = {
   linkAuthors: (nameIds: string[], targetId: string | null, newName: string | null) => call<void>('POST', '/authors/link', { nameIds, targetId, newName }),
   publishers: () => call<{ names: PublisherNameRow[]; targets: PublisherRow[]; groups: Named[] }>('GET', '/publishers'),
   linkPublishers: (nameIds: string[], targetId: string | null, newName: string | null) => call<void>('POST', '/publishers/link', { nameIds, targetId, newName }),
-  setGroup: (publisherId: string, groupName: string | null) => call<void>('PUT', `/publishers/${publisherId}/group`, { groupName }),
+  groupPublishers: (nameIds: string[], groupName: string | null) => call<void>('POST', '/publishers/group', { nameIds, groupName }),
 }
 
+export const groupLabel = (name: string) => (name.endsWith('集團') ? name : `${name}集團`)
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))

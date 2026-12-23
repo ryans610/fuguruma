@@ -70,6 +70,9 @@ WORKS = [
 SIMILAR = [dict(workA='w3', titleA='山徑筆記', infoA='電子書・綠野書房', workB='w9', titleB='山徑筆記（二版）：在雲裡走路', infoB='紙本・2025/12')]
 AUTHORS = dict(names=[dict(id='a1', name='筆名甲', personId='p1', isOverride=False), dict(id='a2', name='林靜', personId=None, isOverride=False),
                       dict(id='a3', name='Lin Ching', personId=None, isOverride=False)], targets=[dict(id='p1', name='測試作家')])
+PUBLISHERS = dict(names=[dict(id='n1', name='青空文化', publisherId='u1', isOverride=False), dict(id='n2', name='青空出版', publisherId='u1', isOverride=False),
+                         dict(id='n3', name='綠野書房', publisherId='u2', isOverride=False), dict(id='n4', name='山海社', publisherId=None, isOverride=False)],
+                  targets=[dict(id='u1', name='青空文化', groupId='g1'), dict(id='u2', name='綠野書房', groupId='g1')], groups=[dict(id='g1', name='大集團'), dict(id='g2', name='沒人用')])
 sent = []
 signed_in = True
 
@@ -87,7 +90,7 @@ def api(route):
         found = [w for w in WORKS if 'status=' not in path or f"status={w['status']}" in path]
         return route.fulfill(json=dict(total=len(found), items=found))
     fixed = {'/books': dict(id='x', workId='w9', isNew=True, similar=SIMILAR), '/works/suggestions': SIMILAR, '/series': [dict(id='s1', name='星海系列')],
-             '/import/readmoo': dict(added=2, attached=0, updated=0, unchanged=0), '/authors': AUTHORS, '/publishers': dict(names=[], targets=[], groups=[])}
+             '/import/readmoo': dict(added=2, attached=0, updated=0, unchanged=0), '/authors': AUTHORS, '/publishers': PUBLISHERS}
     return route.fulfill(json=fixed[path]) if path in fixed else route.fulfill(status=204, body='')
 
 
@@ -166,6 +169,17 @@ def test_app(browser, readmoo_file):
     g.goto(URL + '/names'); g.wait_for_selector('.checks li'); g.click('.checks label >> nth=1'); g.click('.checks label >> nth=2'); g.click('.sheet .primary'); g.wait_for_selector('.sheet', state='detached')
     ok('整理：設為同一人', sent[-1] == ('POST', '/authors/link', dict(nameIds=['a2', 'a3'], targetId=None, newName='林靜')))
 
+    sections = lambda: g.locator('main > section').all_inner_texts()
+    g.click('.segment >> text=出版社'); g.wait_for_selector('text=山海社')
+    ok('整理：集團列出底下的出版社', '大集團' in sections()[0] and '青空文化、綠野書房' in sections()[0] and '沒人用' not in sections()[0])
+    ok('整理：同名的出版社不算同一家', '青空出版' in sections()[1] and '綠野書房' not in sections()[1])
+    g.click('.checks label >> nth=3'); g.click('.checks label >> nth=2'); g.click('.sheet >> text=同一集團'); shot('5-集團')
+    ok('整理：帶出現有的集團', g.locator('.sheet input[list=groups]').input_value() == '大集團')
+    g.click('.sheet .primary'); g.wait_for_selector('.sheet', state='detached')
+    ok('整理：設為同一集團', sent[-1] == ('POST', '/publishers/group', dict(nameIds=['n4', 'n3'], groupName='大集團')))
+    g.click('.checks label >> nth=2'); g.click('.sheet >> text=移出集團'); g.wait_for_selector('.sheet', state='detached')
+    ok('整理：移出集團', sent[-1] == ('POST', '/publishers/group', dict(nameIds=['n3'], groupName=None)))
+
     g.goto(URL + '/import'); g.set_input_files('input[type=file]', str(TMP / 'cam.png')); g.wait_for_selector('[role=alert]')
     g.set_input_files('input[type=file]', str(readmoo_file)); g.wait_for_selector('.card'); g.click('.card .primary'); g.wait_for_selector('text=匯入完成')
     ok('匯入讀墨：送出 2 本', len(sent[-1][2]['items']) == 2)
@@ -180,6 +194,7 @@ def test_app(browser, readmoo_file):
     for path in ('/', '/scan', '/names', '/import', '/settings'):
         g.goto(URL + path); g.wait_for_timeout(500); width = g.evaluate('document.documentElement.scrollWidth')
         ok(f'320px 不會橫向捲動 {path}', width == 320, width)
+        ok(f'標題列有 logo {path}', g.locator('header.bar .logo').is_visible() and g.locator('header.bar h1').is_visible())
     ok('沒有主控台錯誤', errors == [], errors or ''); ok('沒有連到外部網站', external == [], external or '')
 
 

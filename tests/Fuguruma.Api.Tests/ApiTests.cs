@@ -35,7 +35,7 @@ public sealed class ApiTests(ApiFixture api)
         { "GET", "/api/me" }, { "GET", "/api/books" }, { "POST", "/api/books" }, { "DELETE", $"/api/books/{Guid.Empty}" }, { "POST", $"/api/books/{Guid.Empty}/split" },
         { "GET", "/api/series" }, { "GET", "/api/lookup/9780306406157" }, { "PUT", $"/api/works/{Guid.Empty}/status" }, { "POST", "/api/works/link" },
         { "GET", "/api/works/suggestions" }, { "POST", "/api/import/readmoo" }, { "GET", "/api/authors" }, { "POST", "/api/authors/link" },
-        { "GET", "/api/publishers" }, { "POST", "/api/publishers/link" }, { "PUT", $"/api/publishers/{Guid.Empty}/group" },
+        { "GET", "/api/publishers" }, { "POST", "/api/publishers/link" }, { "POST", "/api/publishers/group" },
     };
 
     [Theory, MemberData(nameof(Protected))]
@@ -123,7 +123,7 @@ public sealed class ApiTests(ApiFixture api)
         await admin.Post("/api/publishers/link", new { nameIds = new[] { Id(Named(pubs, "青空" + _tag), "id") }, newName = "青空社" + _tag });
         var person = Id(Named((await u.Get("/api/authors")).GetProperty("targets"), "本名" + _tag), "id");
         var publisher = Id(Named((await u.Get("/api/publishers")).GetProperty("targets"), "青空社" + _tag), "id");
-        Assert.Equal(HttpStatusCode.NoContent, await admin.Status(HttpMethod.Put, $"/api/publishers/{publisher}/group", new { groupName = "集團" + _tag }));
+        Assert.Equal(HttpStatusCode.NoContent, await admin.Status(HttpMethod.Post, "/api/publishers/group", new { nameIds = new[] { Id(Named(pubs, "青空" + _tag), "id") }, groupName = "集團" + _tag }));
         var group = Id(Named((await u.Get("/api/publishers")).GetProperty("groups"), "集團" + _tag), "id");
         var series = Id(Named(await u.Get("/api/series"), "星海"), "id");
 
@@ -302,19 +302,38 @@ public sealed class ApiTests(ApiFixture api)
     public async Task 只有管理員能設定集團()
     {
         var (admin, u) = (await api.UserAsync(admin: true), await api.UserAsync());
-        await u.Post("/api/books", Book("書"));
-        var name = Id(Named((await u.Get("/api/publishers")).GetProperty("names"), "青空" + _tag), "id");
-        await admin.Post("/api/publishers/link", new { nameIds = new[] { name }, newName = "青空社" + _tag });
-        async Task<JsonElement> Publisher() => Named((await u.Get("/api/publishers")).GetProperty("targets"), "青空社" + _tag);
-        var url = $"/api/publishers/{Id(await Publisher(), "id")}/group";
+        await u.Post("/api/books", Book("書一"));
+        await u.Post("/api/books", Book("書二", publisher: "綠野"));
+        await u.Post("/api/books", Book("書三", publisher: "無關"));
+        async Task<JsonElement> List(string kind) => (await u.Get("/api/publishers")).GetProperty(kind);
+        async Task<Guid> NameId(string name) => Id(Named(await List("names"), name + _tag), "id");
+        async Task<JsonElement> Publisher(string name) => Named(await List("targets"), name + _tag);
+        Guid[] ids = [await NameId("青空"), await NameId("綠野")];
+        const string url = "/api/publishers/group";
+        var set = new { nameIds = ids, groupName = "集團" + _tag };
+        // 青空已經對應到別的名稱，綠野還沒對應過
+        await admin.Post("/api/publishers/link", new { nameIds = new[] { ids[0] }, newName = "青空社" + _tag });
 
-        Assert.Equal(HttpStatusCode.Forbidden, await u.Status(HttpMethod.Put, url, new { groupName = "集團" + _tag }));
-        Assert.Equal(HttpStatusCode.NoContent, await admin.Status(HttpMethod.Put, url, new { groupName = "集團" + _tag }));
-        Assert.Equal(HttpStatusCode.NoContent, await admin.Status(HttpMethod.Put, url, new { groupName = "集團" + _tag }));   // 已存在的集團不重複建立
-        Assert.NotEqual(JsonValueKind.Null, (await Publisher()).GetProperty("groupId").ValueKind);
-        Assert.Equal(HttpStatusCode.NoContent, await admin.Status(HttpMethod.Put, url, new { groupName = "" }));
-        Assert.Equal(JsonValueKind.Null, (await Publisher()).GetProperty("groupId").ValueKind);
-        Assert.Equal(HttpStatusCode.NotFound, await admin.Status(HttpMethod.Put, $"/api/publishers/{Guid.NewGuid()}/group", new { groupName = "x" }));
+        Assert.Equal(HttpStatusCode.Forbidden, await u.Status(HttpMethod.Post, url, set));
+        Assert.Equal(HttpStatusCode.NoContent, await admin.Status(HttpMethod.Post, url, set));
+        Assert.Equal(HttpStatusCode.NoContent, await admin.Status(HttpMethod.Post, url, set));   // 重複設定不會多建出版社或集團
+        var group = Id(Named(await List("groups"), "集團" + _tag), "id");
+        Assert.Equal(group, Id(await Publisher("青空社"), "groupId"));
+        Assert.Equal(group, Id(await Publisher("綠野"), "groupId"));
+        Assert.Equal(["書一", "書二"], Titles(await u.Get($"/api/books?group={group}")));
+        Assert.Equal(JsonValueKind.Null, Named(await List("names"), "無關" + _tag).GetProperty("publisherId").ValueKind);
+
+        // 取消對應後再設一次，會用回原本同名的出版社
+        await admin.Post("/api/publishers/link", new { nameIds = new[] { ids[1] } });
+        Assert.Equal(HttpStatusCode.NoContent, await admin.Status(HttpMethod.Post, url, set));
+        Assert.Equal(Id(await Publisher("綠野"), "id"), Id(Named(await List("names"), "綠野" + _tag), "publisherId"));
+
+        // 移出集團不影響「同一家」的對應，也不會替沒對應的名稱建立出版社
+        Assert.Equal(HttpStatusCode.NoContent, await admin.Status(HttpMethod.Post, url, new { nameIds = new[] { ids[0], await NameId("無關") }, groupName = "" }));
+        Assert.Equal(JsonValueKind.Null, (await Publisher("青空社")).GetProperty("groupId").ValueKind);
+        Assert.Equal(Id(await Publisher("青空社"), "id"), Id(Named(await List("names"), "青空" + _tag), "publisherId"));
+        Assert.Equal(JsonValueKind.Null, Named(await List("names"), "無關" + _tag).GetProperty("publisherId").ValueKind);
+        Assert.Equal(["書二"], Titles(await u.Get($"/api/books?group={group}")));
     }
 
     // ── 查書與登入 ──

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
 import { api, messageOf, type Lookup, type Suggestion } from '../api'
+import PageHeader from '../components/PageHeader.vue'
 import Scanner from '../components/Scanner.vue'
 import BookForm from '../components/BookForm.vue'
 
@@ -37,7 +38,7 @@ function saved(title: string, _work: string, found: Suggestion[]) {
 
 <template>
   <main>
-    <h1 class="sr">掃描</h1>
+    <PageHeader title="掃描" />
     <Scanner @found="find" />
     <p class="status" aria-live="polite">
       <template v-if="looking">查詢 {{ looking }}…</template>

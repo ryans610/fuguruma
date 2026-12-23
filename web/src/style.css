@@ -7,12 +7,14 @@
 body { margin: 0; background: var(--bg); color: var(--ink); }
 main { max-width: 40rem; margin: 0 auto; padding: calc(env(safe-area-inset-top) + 1rem) 1rem calc(env(safe-area-inset-bottom) + 6rem); display: grid; gap: .875rem; align-content: start; }
 main.linking { padding-bottom: calc(env(safe-area-inset-bottom) + 11rem); }
-main.picking { padding-bottom: calc(env(safe-area-inset-bottom) + 17rem); }
+main.picking { padding-bottom: calc(env(safe-area-inset-bottom) + 20.5rem); }
 h1 { font-family: "Hiragino Mincho ProN", "Noto Serif CJK TC", "Songti TC", serif; font-size: 1.75rem; line-height: 1.2; margin: 0; letter-spacing: .08em; }
 h2 { font-size: 1rem; margin: .5rem 0; }
 p { margin: 0; }
 .sr { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-.bar { display: flex; align-items: baseline; justify-content: space-between; }
+.bar { display: flex; align-items: center; gap: .625rem; }
+.bar h1 { flex: 1; }
+.bar .logo { width: 2.25rem; flex: none; }
 .bar span, .sub, .hint, .source, footer { color: var(--muted); font-size: .875rem; }
 footer { margin-top: 1rem; font-size: .8125rem; }
 [role=alert] { color: var(--danger); }

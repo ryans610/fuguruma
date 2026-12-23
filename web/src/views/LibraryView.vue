@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
-import { api, messageOf, statusLabel, type Edition, type Named, type Status, type WorkRow } from '../api'
+import { api, groupLabel, messageOf, statusLabel, type Edition, type Named, type Status, type WorkRow } from '../api'
+import PageHeader from '../components/PageHeader.vue'
 
 const f = reactive({ q: '', status: '', person: '', publisher: '', group: '', series: '', kind: '' })
 const options = reactive({ person: [] as Named[], publisher: [] as Named[], group: [] as Named[], series: [] as Named[] })
@@ -62,10 +63,7 @@ function remove(e: Edition) {
 
 <template>
   <main :class="{ linking }">
-    <header class="bar">
-      <h1>藏書</h1>
-      <span v-if="!busy || works.length">{{ total }} 本</span>
-    </header>
+    <PageHeader title="藏書"><span v-if="!busy || works.length">{{ total }} 本</span></PageHeader>
     <div class="row">
       <input v-model="f.q" class="grow" type="search" placeholder="書名、任何筆名、出版社、系列" aria-label="搜尋" />
       <button :aria-expanded="showFilters" @click="showFilters = !showFilters">篩選{{ active() ? `（${active()}）` : '' }}</button>
@@ -99,7 +97,7 @@ function remove(e: Edition) {
             <li v-for="e in w.editions" :key="e.id">
               <strong v-if="w.editions.length > 1">{{ e.title }}</strong>
               <span>{{ copyText(e) }}</span>
-              <span class="sub">{{ [e.publisher, e.groupName && (e.groupName.endsWith('集團') ? e.groupName : `${e.groupName}集團`), e.pubDate, e.isbn && `ISBN ${e.isbn}`].filter(Boolean).join('・') }}</span>
+              <span class="sub">{{ [e.publisher, e.groupName && groupLabel(e.groupName), e.pubDate, e.isbn && `ISBN ${e.isbn}`].filter(Boolean).join('・') }}</span>
               <span class="row">
                 <button v-if="w.editions.length > 1" class="quiet" @click="act(() => api.splitBook(e.id))">拆開</button>
                 <button class="quiet danger" @click="remove(e)">刪除</button>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api, messageOf, statusLabel, type ImportItem, type ImportResult, type Status } from '../api'
+import PageHeader from '../components/PageHeader.vue'
 
 const code = ref('')
 const bookmarklet = computed(() => 'javascript:' + encodeURIComponent(code.value))
@@ -40,7 +41,7 @@ async function run() {
 
 <template>
   <main>
-    <header class="bar"><h1>匯入讀墨</h1><RouterLink to="/">回藏書</RouterLink></header>
+    <PageHeader title="匯入讀墨"><RouterLink to="/">回藏書</RouterLink></PageHeader>
     <section>
       <h2>1. 在電腦上匯出書櫃</h2>
       <p class="hint">用電腦的瀏覽器做一次就好。小程式只讀瀏覽器裡的書櫃清單，不會讀取密碼，也不會下載書的內容。</p>
