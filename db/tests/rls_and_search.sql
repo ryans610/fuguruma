@@ -1,0 +1,123 @@
+-- 用法：在空的測試資料庫，以擁有者執行 001、002、003 之後再執行本檔。任何一項不符就中止。
+\set ON_ERROR_STOP on
+begin;
+insert into app_user (id, email, is_admin) values
+  ('00000000-0000-0000-0000-00000000000a', 'a@example.com', true), ('00000000-0000-0000-0000-00000000000b', 'b@example.com', false);
+insert into person (id, name) values ('10000000-0000-0000-0000-000000000001', '測試作家'), ('10000000-0000-0000-0000-000000000002', '另一人');
+insert into author_name (id, name, person_id) values
+  ('20000000-0000-0000-0000-000000000001', '筆名甲', '10000000-0000-0000-0000-000000000001'),
+  ('20000000-0000-0000-0000-000000000002', '筆名乙', '10000000-0000-0000-0000-000000000001');
+insert into publisher_group (id, name) values ('30000000-0000-0000-0000-000000000001', '大集團');
+insert into publisher (id, name, group_id) values
+  ('40000000-0000-0000-0000-000000000001', '青空', '30000000-0000-0000-0000-000000000001'), ('40000000-0000-0000-0000-000000000002', '綠野', '30000000-0000-0000-0000-000000000001');
+insert into publisher_name (id, name, publisher_id) values
+  ('50000000-0000-0000-0000-000000000001', '青空文化', '40000000-0000-0000-0000-000000000001'),
+  ('50000000-0000-0000-0000-000000000002', '青空出版有限公司', '40000000-0000-0000-0000-000000000001'),
+  ('50000000-0000-0000-0000-000000000003', '綠野書房', '40000000-0000-0000-0000-000000000002');
+
+create function pg_temp.eq(what text, got anyelement, want anyelement) returns void language plpgsql as
+$$ begin if got is distinct from want then raise exception '% : 得到 %，預期 %', what, got, want; end if; end $$;
+create function pg_temp.n(q text, person uuid default null, pub uuid default null, grp uuid default null, ser uuid default null, kind text default null)
+returns bigint language sql as $$ select count(*) from search_books(q, person, pub, grp, ser, kind, null, 100, 0) $$;
+
+set local role fuguruma_app;
+select set_config('app.user_id', '00000000-0000-0000-0000-00000000000a', true);
+insert into series (id, owner_id, name) values ('60000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', '星海系列');
+insert into book (id, owner_id, isbn, title, publisher_name_id, series_id, series_no) values
+  ('70000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a', 9780306406157, '第二集', '50000000-0000-0000-0000-000000000001', '60000000-0000-0000-0000-000000000001', 2),
+  ('70000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-00000000000a', null, '第一集', '50000000-0000-0000-0000-000000000002', '60000000-0000-0000-0000-000000000001', 1),
+  ('70000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-00000000000a', null, '100% 純果汁', '50000000-0000-0000-0000-000000000003', null, null);
+insert into book_author (owner_id, book_id, author_name_id) values
+  ('00000000-0000-0000-0000-00000000000a', '70000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001'),
+  ('00000000-0000-0000-0000-00000000000a', '70000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002');
+insert into copy (owner_id, book_id, kind) values
+  ('00000000-0000-0000-0000-00000000000a', '70000000-0000-0000-0000-000000000001', 'paper'),
+  ('00000000-0000-0000-0000-00000000000a', '70000000-0000-0000-0000-000000000001', 'ebook');
+
+select pg_temp.eq('全部', pg_temp.n(''), 3::bigint);
+select pg_temp.eq('搜一個筆名，找到同一人的兩本', pg_temp.n('筆名甲'), 2::bigint);
+select pg_temp.eq('搜本名', pg_temp.n('測試作家'), 2::bigint);
+select pg_temp.eq('搜出版社舊名，找到同一家的兩本', pg_temp.n('青空文化'), 2::bigint);
+select pg_temp.eq('搜集團', pg_temp.n('大集團'), 3::bigint);
+select pg_temp.eq('篩集團', pg_temp.n('', grp => '30000000-0000-0000-0000-000000000001'), 3::bigint);
+select pg_temp.eq('篩出版社', pg_temp.n('', pub => '40000000-0000-0000-0000-000000000001'), 2::bigint);
+select pg_temp.eq('篩電子書', pg_temp.n('', kind => 'ebook'), 1::bigint);
+select pg_temp.eq('搜 ISBN 含連字號', pg_temp.n('978-0-306-40615-7'), 1::bigint);
+select pg_temp.eq('百分號不是萬用字元', pg_temp.n('%'), 1::bigint);
+select pg_temp.eq('系列依集數排序', (select "Title" from search_books('星海', null, null, null, null, null, null, 1, 0)), '第一集'::text);
+select pg_temp.eq('紙本與電子並存', (select "Kinds" from search_books('第二集', null, null, null, null, null, null, 1, 0)), 'ebook,paper'::text);
+
+
+-- ── 閱讀狀態與版本連結 ──
+create function pg_temp.w(t text) returns uuid language sql as $$ select work_id from book where title = t $$;
+select pg_temp.eq('新書自動有作品', (select count(*) from work), 3::bigint);
+update work set status = 'finished', finished_on = '2026-05-01' where id = pg_temp.w('第二集');
+select link_works(array[pg_temp.w('第一集'), pg_temp.w('第二集')]);
+select pg_temp.eq('兩本合成一個作品，空的作品清掉', (select count(*) from work), 2::bigint);
+select pg_temp.eq('合併後取最前面的進度', (select status || finished_on::text from work where id = pg_temp.w('第一集')), 'finished2026-05-01'::text);
+select pg_temp.eq('搜尋一個作品一列', pg_temp.n('筆名甲'), 1::bigint);
+select pg_temp.eq('列出兩個版本', (select jsonb_array_length("Editions"::jsonb) from search_books('星海', null, null, null, null, null, null, 9, 0)), 2);
+select pg_temp.eq('篩已讀', (select count(*) from search_books('', null, null, null, null, null, 'finished', 9, 0)), 1::bigint);
+select split_book((select id from book where title = '第二集'));
+select pg_temp.eq('拆開後狀態保留', (select count(*) from work where status = 'finished'), 2::bigint);
+
+-- ── 匯入 ──
+create function pg_temp.imp(j jsonb) returns text language sql as $$ select concat_ws('/', "Added", "Attached", "Updated", "Unchanged") from import_books('readmoo', 'Readmoo 讀墨', j) $$;
+select pg_temp.eq('匯入：新增一本、併到現有 ISBN 一本', pg_temp.imp('[
+  {"externalId":"1","title":"山徑筆記","isbn":null,"status":"reading","authors":[{"name":"筆名甲","role":"著"},{"name":"新譯者","role":"譯"}],"publisher":"新出版社","series":"套書"},
+  {"externalId":"2","title":"別的書名","isbn":9780306406157,"status":"unread"}]'), '1/1/0/0'::text);
+select pg_temp.eq('併入現有的書不會把已讀改回未讀', (select status from work where id = pg_temp.w('第二集')), 'finished'::text);
+select pg_temp.eq('重複匯入：讀完了就更新', pg_temp.imp('[{"externalId":"1","title":"山徑筆記","status":"finished","finishedOn":"2026-12-01"},{"externalId":"2","title":"x","status":"unread"}]'), '0/0/1/1'::text);
+select pg_temp.eq('完讀日', (select finished_on from work where id = pg_temp.w('山徑筆記')), '2026-12-01'::date);
+select pg_temp.eq('重複匯入：不會倒退', pg_temp.imp('[{"externalId":"1","title":"山徑筆記","status":"unread"}]'), '0/0/0/1'::text);
+
+-- ── 版本建議 ──
+select pg_temp.eq('書名正規化', norm_title('山徑筆記【暢銷增訂版】'), norm_title('山徑 筆記'));
+select pg_temp.eq('上下冊不能當成同一本', norm_title('星海（上）') = norm_title('星海（下）'), false);
+insert into book (id, owner_id, title) values ('70000000-0000-0000-0000-000000000009', current_user_id(), '山徑筆記（二版）：在雲裡走路');
+insert into book_author (owner_id, book_id, author_name_id) select current_user_id(), '70000000-0000-0000-0000-000000000009', id from author_name where name = '筆名乙';
+insert into book (owner_id, title) values (current_user_id(), '河（上）'), (current_user_id(), '河（下）');
+select pg_temp.eq('建議：不同筆名、有無副標都認得', (select count(*) from suggest_links()), 1::bigint);
+select pg_temp.eq('只看某個作品', (select count(*) from suggest_links(pg_temp.w('河（上）'))), 0::bigint);
+insert into copy (owner_id, book_id, kind) select owner_id, id, 'paper' from book where title = '第一集';
+
+-- 換成 B
+select set_config('app.user_id', '00000000-0000-0000-0000-00000000000b', true);
+select pg_temp.eq('B 看不到 A 的書', pg_temp.n(''), 0::bigint);
+select pg_temp.eq('B 看不到 A 的作品', (select count(*) from work), 0::bigint);
+select pg_temp.eq('B 不能動 A 的作品', link_works(array(select id from work)), null::uuid);
+select pg_temp.eq('B 看不到 A 的系列', (select count(*) from series), 0::bigint);
+do $$ begin
+  insert into book (owner_id, title) values ('00000000-0000-0000-0000-00000000000a', '冒名');
+  raise exception 'B 竟然能寫入 A 的書';
+exception when insufficient_privilege then null; end $$;
+do $$ begin
+  insert into book (owner_id, title, series_id) values ('00000000-0000-0000-0000-00000000000b', '偷用系列', '60000000-0000-0000-0000-000000000001');
+  set constraints all immediate;
+  raise exception 'B 竟然能引用 A 的系列';
+exception when foreign_key_violation then null; end $$;
+do $$ begin
+  update app_user set is_admin = true;
+  raise exception 'API 帳號竟然能改管理員權限';
+exception when insufficient_privilege then null; end $$;
+
+-- B 的個人覆寫不影響 A
+insert into author_name_override values ('00000000-0000-0000-0000-00000000000b', '20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000002');
+select pg_temp.eq('B 看到自己的覆寫', (select person_id from author_name_effective where name = '筆名甲'), '10000000-0000-0000-0000-000000000002'::uuid);
+select set_config('app.user_id', '00000000-0000-0000-0000-00000000000a', true);
+select pg_temp.eq('A 不受 B 影響', (select person_id from author_name_effective where name = '筆名甲'), '10000000-0000-0000-0000-000000000001'::uuid);
+
+-- 沒登入什麼都看不到
+select set_config('app.user_id', '', true);
+select pg_temp.eq('未登入', pg_temp.n(''), 0::bigint);
+
+-- 刪書會一起刪作者關聯與持有版本；刪系列只清掉書的系列欄位
+select set_config('app.user_id', '00000000-0000-0000-0000-00000000000a', true);
+delete from book where title = '第二集';
+delete from series where name = '星海系列';
+set constraints all immediate;
+select pg_temp.eq('版本一起刪除', (select count(*) from copy where kind = 'paper'), 1::bigint);
+select pg_temp.eq('書還在、系列清空', (select count(*) from book where title = '第一集' and series_id is null), 1::bigint);
+select pg_temp.eq('沒有孤兒作品', (select count(*) from work w where not exists (select 1 from book b where b.work_id = w.id)), 0::bigint);
+rollback;
+\echo 資料庫測試全部通過

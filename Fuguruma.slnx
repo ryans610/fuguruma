@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/Fuguruma.Api/Fuguruma.Api.csproj" />
+  <Project Path="src/Fuguruma.Core/Fuguruma.Core.csproj" />
+  <Project Path="tests/Fuguruma.Api.Tests/Fuguruma.Api.Tests.csproj" />
+  <Project Path="tests/Fuguruma.Core.Checks/Fuguruma.Core.Checks.csproj" />
+</Solution>
