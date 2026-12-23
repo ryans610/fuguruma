@@ -1,0 +1,37 @@
+name: 備份資料庫到雲端硬碟
+on:
+  schedule:
+    - cron: '41 19 * * 6'   # 每週日 03:41（台灣時間）
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: { group: backup, cancel-in-progress: false }
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RCLONE_CONFIG_GDRIVE_TYPE: drive
+      RCLONE_CONFIG_GDRIVE_SCOPE: drive.file   # 只能碰自己建立的檔案，看不到硬碟裡其他東西
+      RCLONE_CONFIG_GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+      RCLONE_CONFIG_GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+      RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
+    steps:
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq rclone
+      - name: 匯出並確認檔案可讀
+        env: { DATABASE_URL: '${{ secrets.BACKUP_DATABASE_URL }}' }
+        run: |
+          # pg_dump 的版本不能比伺服器舊，所以用最新的映像檔
+          docker run --rm -e DATABASE_URL postgres:18-alpine sh -c 'pg_dump --format=custom --no-owner --dbname="$DATABASE_URL"' > db.dump
+          docker run --rm -i postgres:18-alpine pg_restore --list < db.dump | grep -q 'TABLE DATA public book '
+      - name: 加密
+        env: { PASSPHRASE: '${{ secrets.BACKUP_PASSPHRASE }}' }
+        run: |
+          test -n "$PASSPHRASE"
+          gpg --batch --pinentry-mode loopback --passphrase-fd 3 --symmetric --cipher-algo AES256 -o db.dump.gpg db.dump 3<<< "$PASSPHRASE"
+      - name: 上傳，並刪除 180 天前的備份
+        run: |
+          rclone copyto db.dump.gpg "gdrive:Fuguruma/fuguruma-$(date -u +%Y%m%d-%H%M).dump.gpg"
+          rclone delete gdrive:Fuguruma --include 'fuguruma-*.dump.gpg' --min-age 180d

@@ -1,0 +1,95 @@
+name: 部署 API
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'tests/**', 'db/**', 'tools/ncl/*.py', 'Dockerfile', 'Directory.Build.props', '.github/workflows/deploy.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false   # 部署到一半不要中斷
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: test }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet build src/Fuguruma.Api -c Release
+      - run: dotnet run --project tests/Fuguruma.Core.Checks
+      - run: python3 -m unittest test_build_ncl
+        working-directory: tools/ncl
+      - name: 資料庫結構、搜尋與隔離測試
+        env: { PGHOST: localhost, PGUSER: postgres, PGPASSWORD: test }
+        run: psql -v ON_ERROR_STOP=1 -q -f db/001_init.sql -f db/002_app_role.sql -f db/003_reading_and_editions.sql -f db/tests/rls_and_search.sql
+      - name: API 整合測試   # 要放在上一步之後，兩邊都會建立 fuguruma_app 角色
+        run: dotnet run --project tests/Fuguruma.Api.Tests
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write   # Azure OIDC 登入，不必存 Azure 密碼
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: 映像檔名稱（GHCR 只接受小寫）
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          { echo "API_IMAGE=$repo/api:$GITHUB_SHA"; echo "NCL_IMAGE=$repo/ncl:latest"; } >> "$GITHUB_ENV"
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: 還沒跑過國圖更新時，先放一個空的書目
+        run: |
+          if ! docker manifest inspect "$NCL_IMAGE" > /dev/null 2>&1; then
+            python3 tools/ncl/build_ncl.py --out tools/ncl/ncl.db --empty
+            docker buildx build --push -t "$NCL_IMAGE" tools/ncl
+          fi
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.API_IMAGE }}
+          build-args: NCL_IMAGE=${{ env.NCL_IMAGE }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: 確認映像檔是公開的
+        run: |
+          # 用空的設定目錄，等於沒登入，和 Azure 拉取時一樣
+          if ! DOCKER_CONFIG=$(mktemp -d) docker manifest inspect "$API_IMAGE" > /dev/null; then
+            echo "::error::不登入就拉不到映像檔。到 GitHub 的 Packages 把 api 和 ncl 改成公開，再重新執行。見 README 第 7 步"
+            exit 1
+          fi
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - run: az containerapp update --name "$APP" --resource-group "$RG" --image "$API_IMAGE" --output none
+        env: { APP: '${{ vars.AZURE_CONTAINERAPP }}', RG: '${{ vars.AZURE_RESOURCE_GROUP }}' }
+      - name: 確認新版本起得來
+        env: { APP: '${{ vars.AZURE_CONTAINERAPP }}', RG: '${{ vars.AZURE_RESOURCE_GROUP }}' }
+        run: |
+          host=$(az containerapp show --name "$APP" --resource-group "$RG" --query properties.configuration.ingress.fqdn --output tsv)
+          curl --fail --silent --show-error --retry 12 --retry-delay 5 --retry-all-errors --max-time 30 "https://$host/api/health"
+          for _ in $(seq 24); do
+            state=$(az containerapp revision list --name "$APP" --resource-group "$RG" --query "[?properties.template.containers[0].image=='$API_IMAGE'] | [0].properties.runningState" --output tsv)
+            echo "新版本狀態：$state"
+            case "$state" in Running*|ScaledToZero) exit 0 ;; *Failed*|Degraded) exit 1 ;; esac
+            sleep 5
+          done
+          exit 1

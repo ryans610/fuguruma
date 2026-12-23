@@ -1,0 +1,59 @@
+name: 更新國圖書目
+on:
+  schedule:
+    - cron: '23 18 8 * *'   # 每月 9 日 02:23（台灣時間）
+  workflow_dispatch:
+    inputs:
+      legacy_from:
+        description: 第一次執行填 202401，之後留空
+        required: false
+
+permissions: {}
+
+concurrency: { group: ncl, cancel-in-progress: false }
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      actions: write   # 完成後觸發部署
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: echo "NCL_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/ncl:latest" >> "$GITHUB_ENV"
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
+      - name: 取出上一版，往上累加
+        id: previous
+        run: |
+          if docker manifest inspect "$NCL_IMAGE" > /dev/null 2>&1; then
+            id=$(docker create "$NCL_IMAGE" none)
+            docker cp "$id:/ncl.db" previous.db
+            echo "args=--previous previous.db" >> "$GITHUB_OUTPUT"
+          fi
+      - name: 下載並建立 ncl.db
+        env:
+          PREVIOUS: ${{ steps.previous.outputs.args }}
+          LEGACY_FROM: ${{ inputs.legacy_from }}
+        run: |
+          # shellcheck disable=SC2086
+          python3 tools/ncl/build_ncl.py --out tools/ncl/ncl.db $PREVIOUS ${LEGACY_FROM:+--legacy-from "$LEGACY_FROM"}
+      - run: docker build -t "$NCL_IMAGE" tools/ncl && docker push "$NCL_IMAGE"
+      - run: gh workflow run deploy.yml --ref main
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}', GH_REPO: '${{ github.repository }}' }
+
+  # 公開 repo 60 天沒有活動，GitHub 會停用排程。每月重新啟用一次，讓它重新計時。
+  # 獨立成一個 job，國圖更新失敗時也照跑。
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - run: |
+          for workflow in ncl-monthly.yml backup.yml; do
+            gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/enable"
+          done
+        env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }
