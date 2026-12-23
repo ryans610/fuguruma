@@ -1,6 +1,6 @@
 # Status and next steps
 
-Last updated: 2026-12-23. Update this file whenever something is finished or verified.
+Last updated: 2026-12-24. Update this file whenever something is finished or verified.
 
 ## Verified
 
@@ -18,15 +18,17 @@ Last updated: 2026-12-23. Update this file whenever something is finished or ver
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
 | Backup: export, encrypt, decrypt, restore | Rehearsed locally, never uploaded to Google Drive |
 | Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked. **The API has not been run against it yet** |
-| The three workflows | Syntax checked with actionlint only |
-| No secrets in the contents of the first commit | gitleaks 8.30.1 on the whole directory and the git staging area, 2026-12-23 |
+| `deploy.yml` up to the Azure sign-in | First run on GitHub, 2026-12-24: all tests pass, both images are built and pushed, and both can be pulled without signing in |
+| `ncl-monthly.yml`, `backup.yml` | Syntax checked with actionlint only |
+| No secrets in the first push | gitleaks 8.30.1 on the full git history (7 commits), 2026-12-24 |
 
 ## Never verified
 
 - [ ] Signing in with a real Google account
-- [ ] Actually running the workflows, including whether GitHub can reach the NCL
+- [ ] Running the NCL update and backup workflows, including whether GitHub can reach the NCL
+- [ ] The Azure steps of `deploy.yml`
 - [ ] Whether `keepalive` keeps schedules enabled beyond 60 days (not covered by GitHub's docs, only known after 60 days without commits)
-- [ ] Azure pulling the public GHCR image without signing in
+- [ ] Container Apps pulling the public GHCR image without signing in
 - [ ] Real NCL CSV files
 - [ ] Azure and Cloudflare deployment
 - [ ] Uploading backups to Google Drive
@@ -50,7 +52,7 @@ docker build --build-arg NCL_IMAGE=ncl-local -t fuguruma-api .
 
 ### 4. Deploy
 
-Follow `README.md`. **Step 2 of the README (Neon) is done**, so start from step 3. The first deployment stops at "確認映像檔是公開的" (check that the image is public). Make both packages public and re-run it. Then run "更新國圖書目" (update NCL bibliography), which is the earliest way to find out whether GitHub can reach the NCL.
+Follow `README.md`. **Step 2 of the README (Neon) is done**, so start from step 3. The repo is on GitHub and both packages are already public. `deploy.yml` stops at the Azure sign-in until steps 5 and 6 are done. After it passes, run "更新國圖書目" (update NCL bibliography), which is the earliest way to find out whether GitHub can reach the NCL.
 
 ### 5. Test on a real device
 

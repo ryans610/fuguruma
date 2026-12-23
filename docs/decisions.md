@@ -133,7 +133,7 @@ Images are on GHCR, because Azure Container Registry is free for only 12 months.
 
 ### GitHub: public repo
 
-The original plan was private. It changed to public on 2026-12-23. Nothing had been pushed yet, so there was no old history to clean.
+The original plan was private. It changed to public on 2026-12-23, before the first push, so there was no old history to clean.
 
 - Going public cannot be undone. So `gitleaks` runs before the first push, the docs contain no personal information, and commits use a noreply email.
 - **Actions logs are public too.** Backups are not stored as artifacts, connection details are not printed, and `pull_request_target` is not used.
@@ -142,7 +142,7 @@ The original plan was private. It changed to public on 2026-12-23. Nothing had b
 
 **License.** `LICENSE` keeps the original MIT text so that GitHub recognizes it. The exclusions are listed in `README.md` and `design/README.md`. `design/scripts/` is excluded as well. The `web/src/palettes.css` it generates is part of the code and is covered by MIT.
 
-**Public images.** With no PAT, an expired PAT can no longer stop the container from waking from zero. The images contain only compiled code and NCL open data. Settings and secrets all come from Container Apps. New GHCR packages are private by default and can only be changed on the website, so `deploy.yml` checks that the image can be pulled without signing in before it updates Azure. A public package cannot be made private again.
+**Public images.** With no PAT, an expired PAT can no longer stop the container from waking from zero. The images contain only compiled code and NCL open data. Settings and secrets all come from Container Apps. GitHub's docs say new GHCR packages are private by default and can only be changed on the website. In practice both packages were public from the first push. Because this cannot be relied on, `deploy.yml` checks that the image can be pulled without signing in before it updates Azure. A public package cannot be made private again.
 
 **Schedules disabled after 60 days.** GitHub disables schedules in a public repo after 60 days without activity. Backups would stop, and NCL data would have gaps after more than 12 months. So `ncl-monthly.yml` re-enables both schedules every month through the official API:
 

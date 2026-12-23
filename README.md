@@ -72,15 +72,16 @@ az containerapp create -n $APP -g $RG --environment fuguruma-env \
              Google__ClientId='<Google client ID>' PublicOrigin='<Pages URL>'
 ```
 
-The images are public on GHCR, so Container Apps can pull them without signing in and no PAT is needed. Step 7 covers making them public.
+The images are public on GHCR, so Container Apps can pull them without signing in and no PAT is needed. Step 7 covers what to do if they were created as private.
 
-Let GitHub Actions sign in to Azure with OIDC:
+Let GitHub Actions sign in to Azure with OIDC. Repos created after 2026-07-15 have numeric IDs in the OIDC subject, so ask GitHub for the exact prefix:
 
 ```bash
 ID=$(az ad app create --display-name fuguruma-deploy --query appId -o tsv)
 az ad sp create --id $ID
 az role assignment create --assignee $ID --role Contributor --scope $(az group show -n $RG --query id -o tsv)
-az ad app federated-credential create --id $ID --parameters "{\"name\":\"main\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"repo:$REPO:ref:refs/heads/main\",\"audiences\":[\"api://AzureADTokenExchange\"]}"
+SUB=$(gh api repos/$REPO/actions/oidc/customization/sub --jq .sub_claim_prefix)
+az ad app federated-credential create --id $ID --parameters "{\"name\":\"main\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"$SUB:ref:refs/heads/main\",\"audiences\":[\"api://AzureADTokenExchange\"]}"
 ```
 
 Go back to Cloudflare Pages and add the environment variable `API_ORIGIN` with the Container Apps URL, for example `https://fuguruma-api.xxx.southeastasia.azurecontainerapps.io`. Then redeploy once.
@@ -115,8 +116,8 @@ Save the whole JSON it prints as `GDRIVE_TOKEN`.
    gitleaks git --redact .
    git log --format='%ae %ce' | sort -u
    ```
-2. Push to `main`. The "部署 API" (deploy API) workflow runs automatically. The first run stops at "確認映像檔是公開的" (check that the image is public). This is expected, because new GHCR packages are private by default.
-3. On your GitHub profile, open Packages and make both `<repo>/api` and `<repo>/ncl` public: Package settings → Danger Zone → Change visibility → Public. This is needed only once, and **a public package cannot be made private again**. Then re-run the failed job.
+2. Push to `main`. The "部署 API" (deploy API) workflow runs automatically. It needs the Azure settings from steps 5 and 6, and stops at the Azure sign-in without them.
+3. If the run stops at "確認映像檔是公開的" (check that the image is public), the packages were created as private. On your GitHub profile, open Packages and make both `<repo>/api` and `<repo>/ncl` public: Package settings → Danger Zone → Change visibility → Public. This is needed only once, and **a public package cannot be made private again**. Then re-run the failed job.
 4. Run the "更新國圖書目" (update NCL bibliography) workflow manually with `legacy_from` set to `202401`. It triggers another deployment when it finishes.
 5. On an iPhone, open the Pages URL in Safari, then Share → Add to Home Screen.
 
