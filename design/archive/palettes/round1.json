@@ -1,0 +1,207 @@
+{
+  "celadon": {
+    "name": "青瓷",
+    "light": {
+      "bg": "f2f5f3",
+      "panel": "ffffff",
+      "ink": "14211e",
+      "muted": "54645f",
+      "line": "d3dcd8",
+      "accent": "17614f",
+      "btn": "17614f",
+      "onbtn": "ffffff",
+      "danger": "a32a1c",
+      "notice": "e1eee9",
+      "nav": "14211e",
+      "navmuted": "b9c9c3",
+      "mark": "6fc7ae"
+    },
+    "dark": {
+      "bg": "0f1816",
+      "panel": "182421",
+      "ink": "e8efec",
+      "muted": "9db0a9",
+      "line": "2d3d38",
+      "accent": "6fc7ae",
+      "btn": "6fc7ae",
+      "onbtn": "0c1a16",
+      "danger": "ff9a8a",
+      "notice": "1f332d",
+      "nav": "0a1210",
+      "navmuted": "9db0a9",
+      "mark": "6fc7ae"
+    },
+    "spines": [
+      "17614f",
+      "6fa893",
+      "c9553d",
+      "d8a63a",
+      "456a96",
+      "8a6f9e"
+    ]
+  },
+  "lacquer": {
+    "name": "朱漆",
+    "light": {
+      "bg": "f5f4f5",
+      "panel": "ffffff",
+      "ink": "1d1618",
+      "muted": "63565a",
+      "line": "ddd6d8",
+      "accent": "a3262a",
+      "btn": "a3262a",
+      "onbtn": "ffffff",
+      "danger": "8a4b00",
+      "notice": "f7e5e4",
+      "nav": "1d1416",
+      "navmuted": "c9babd",
+      "mark": "e0564f"
+    },
+    "dark": {
+      "bg": "171113",
+      "panel": "221a1c",
+      "ink": "f1eaeb",
+      "muted": "b5a5a8",
+      "line": "3b2e31",
+      "accent": "ff9189",
+      "btn": "c93a36",
+      "onbtn": "ffffff",
+      "danger": "f0b35a",
+      "notice": "3a2021",
+      "nav": "0f0a0b",
+      "navmuted": "b5a5a8",
+      "mark": "e0564f"
+    },
+    "spines": [
+      "a3262a",
+      "c9982f",
+      "6b2737",
+      "d98a7a",
+      "7d7377",
+      "3f6465"
+    ]
+  },
+  "indigo": {
+    "name": "藍染",
+    "light": {
+      "bg": "f1f4f8",
+      "panel": "ffffff",
+      "ink": "131c2b",
+      "muted": "515f74",
+      "line": "d2dae5",
+      "accent": "1f4e96",
+      "btn": "1f4e96",
+      "onbtn": "ffffff",
+      "danger": "a92d22",
+      "notice": "e0e9f6",
+      "nav": "12203a",
+      "navmuted": "b4c1d6",
+      "mark": "f0b429"
+    },
+    "dark": {
+      "bg": "0e1420",
+      "panel": "172031",
+      "ink": "e7edf6",
+      "muted": "9dadc4",
+      "line": "2b384e",
+      "accent": "8db8f5",
+      "btn": "8db8f5",
+      "onbtn": "0e1420",
+      "danger": "ff9a8a",
+      "notice": "1c2c47",
+      "nav": "090e18",
+      "navmuted": "9dadc4",
+      "mark": "f0b429"
+    },
+    "spines": [
+      "1f4e96",
+      "6b93c9",
+      "f0b429",
+      "3a4f78",
+      "93abc9",
+      "b5533c"
+    ]
+  },
+  "wisteria": {
+    "name": "藤萌黃",
+    "light": {
+      "bg": "f5f3f8",
+      "panel": "ffffff",
+      "ink": "1f1a2b",
+      "muted": "615974",
+      "line": "ddd7e6",
+      "accent": "5b3d99",
+      "btn": "5b3d99",
+      "onbtn": "ffffff",
+      "danger": "a82a3c",
+      "notice": "ebe4f6",
+      "nav": "271d3d",
+      "navmuted": "c3b9d6",
+      "mark": "b3cf5a"
+    },
+    "dark": {
+      "bg": "14101d",
+      "panel": "1f192c",
+      "ink": "eeeaf5",
+      "muted": "b0a6c4",
+      "line": "382f4b",
+      "accent": "c0a8f2",
+      "btn": "c0a8f2",
+      "onbtn": "14101d",
+      "danger": "ff98a4",
+      "notice": "2f2548",
+      "nav": "0e0a16",
+      "navmuted": "b0a6c4",
+      "mark": "b3cf5a"
+    },
+    "spines": [
+      "5b3d99",
+      "a08cc9",
+      "a8c256",
+      "6d8b3a",
+      "c77f9b",
+      "50467a"
+    ]
+  },
+  "yamabuki": {
+    "name": "山吹墨",
+    "light": {
+      "bg": "f4f4f1",
+      "panel": "ffffff",
+      "ink": "1a1a17",
+      "muted": "5d5d55",
+      "line": "dadad2",
+      "accent": "735400",
+      "btn": "f3b61f",
+      "onbtn": "1a1a17",
+      "danger": "a32a1c",
+      "notice": "fcefc9",
+      "nav": "1a1a17",
+      "navmuted": "bdbdb2",
+      "mark": "f3b61f"
+    },
+    "dark": {
+      "bg": "131311",
+      "panel": "1e1e1a",
+      "ink": "f0f0ea",
+      "muted": "abab9f",
+      "line": "36362f",
+      "accent": "f3b61f",
+      "btn": "f3b61f",
+      "onbtn": "1a1a17",
+      "danger": "ff9a8a",
+      "notice": "3a3111",
+      "nav": "0b0b0a",
+      "navmuted": "abab9f",
+      "mark": "f3b61f"
+    },
+    "spines": [
+      "f3b61f",
+      "55554c",
+      "b0631f",
+      "97978a",
+      "5c7a6a",
+      "d98c3f"
+    ]
+  }
+}
