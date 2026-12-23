@@ -1,0 +1,70 @@
+export type Kind = 'paper' | 'ebook'
+export interface Credit { name: string; role: string }
+export interface BookInfo { title: string; authors: Credit[]; publisher: string; pubDate: string; coverUrl: string | null; source: string }
+export interface Lookup { isbn: string; owned: { id: string; title: string } | null; ownedKinds: Kind[]; info: BookInfo | null }
+export type Status = 'unread' | 'reading' | 'finished'
+export const statusLabel: Record<Status, string> = { unread: '尚未閱讀', reading: '閱讀中', finished: '已閱讀' }
+export interface Edition {
+  id: string; title: string; isbn: string | null; pubDate: string; publisher: string | null; publisherCanonical: string | null; groupName: string | null
+  copies: { kind: Kind; platform: string; location: string }[]
+}
+export interface WorkRow {
+  workId: string; status: Status; finishedOn: string | null; title: string; authors: string | null; series: string | null; seriesNo: number | null
+  coverUrl: string | null; kinds: string | null; editions: Edition[]
+}
+export interface Suggestion { workA: string; titleA: string; infoA: string; workB: string; titleB: string; infoB: string }
+export interface ImportItem { externalId: string; title: string; type: string; status: Status; authors: Credit[] }
+export interface ImportResult { added: number; attached: number; updated: number; unchanged: number }
+export interface BookInput {
+  isbn: string; title: string; authors: Credit[]; publisher: string; series: string; seriesNo: number | null
+  pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status
+}
+export interface Named { id: string; name: string }
+export interface AuthorNameRow extends Named { personId: string | null; isOverride: boolean }
+export interface PublisherNameRow extends Named { publisherId: string | null; isOverride: boolean }
+export interface PublisherRow extends Named { groupId: string | null }
+
+export class ApiError extends Error { constructor(public status: number, message: string) { super(message) } }
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch('/api' + path, {
+      method, headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError(0, '連不上伺服器，請檢查網路後再試一次')
+  }
+  if (!res.ok) {
+    const problem = await res.json().catch(() => null) as { detail?: string } | null
+    throw new ApiError(res.status, problem?.detail ?? (res.status === 401 ? '登入已過期，請重新登入' : `伺服器錯誤（${res.status}）`))
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+export const api = {
+  me: () => call<{ name: string; isAdmin: boolean }>('GET', '/me'),
+  logout: () => call<void>('POST', '/auth/logout'),
+  lookup: (isbn: string) => call<Lookup>('GET', `/lookup/${isbn}`),
+  books: (p: Record<string, string | number | undefined>) => {
+    const q = new URLSearchParams()
+    for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== '') q.set(k, String(v))
+    return call<{ total: number; items: WorkRow[] }>('GET', `/books?${q}`)
+  },
+  addBook: (b: BookInput) => call<{ id: string; workId: string; isNew: boolean; similar: Suggestion[] }>('POST', '/books', b),
+  deleteBook: (id: string) => call<void>('DELETE', `/books/${id}`),
+  setStatus: (workId: string, status: Status) => call<void>('PUT', `/works/${workId}/status`, { status }),
+  linkWorks: (workIds: string[]) => call<void>('POST', '/works/link', { workIds }),
+  splitBook: (bookId: string) => call<void>('POST', `/books/${bookId}/split`),
+  suggestions: () => call<Suggestion[]>('GET', '/works/suggestions'),
+  importReadmoo: (items: ImportItem[]) => call<ImportResult>('POST', '/import/readmoo', { items }),
+  series: () => call<Named[]>('GET', '/series'),
+  authors: () => call<{ names: AuthorNameRow[]; targets: Named[] }>('GET', '/authors'),
+  linkAuthors: (nameIds: string[], targetId: string | null, newName: string | null) => call<void>('POST', '/authors/link', { nameIds, targetId, newName }),
+  publishers: () => call<{ names: PublisherNameRow[]; targets: PublisherRow[]; groups: Named[] }>('GET', '/publishers'),
+  linkPublishers: (nameIds: string[], targetId: string | null, newName: string | null) => call<void>('POST', '/publishers/link', { nameIds, targetId, newName }),
+  setGroup: (publisherId: string, groupName: string | null) => call<void>('PUT', `/publishers/${publisherId}/group`, { groupName }),
+}
+
+export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))

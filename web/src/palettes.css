@@ -1,0 +1,33 @@
+/* 五組日式主題。朱印是預設值，其他由「設定」頁切換（見 theme.ts）。文字對比都達 WCAG AA。
+   --logo-*：圖示專用色。data-palette 也可以放在任何元素上，只改變那一塊的顏色。
+   由 design/scripts/build_assets.py 產生，要改顏色請改 themes.py。 */
+
+/* 朱印 しゅいん */
+:root, [data-palette="shuin"] { --bg: #f3f3f1; --panel: #ffffff; --ink: #1f1e1d; --muted: #5c5b59; --line: #d8d8d5; --accent: #b5330f; --btn: #1f1e1d; --onbtn: #ffffff; --danger: #8a4b00; --notice: #f9e4dc; --nav: #1f1e1d; --navmuted: #bdbcb9; --mark: #f0562c;
+  --spine-1: #1f1e1d; --spine-2: #d9421c; --spine-3: #afafb0; --spine-4: #6f6e6c; --spine-5: #c9a063; --spine-6: #8c3a24;
+  --logo-bg: #1f1e1d; --logo-wheel: #f0562c; --logo-page: #f3f3f1; --seal: #d9421c; }
+@media (prefers-color-scheme: dark) { :root, [data-palette="shuin"] { --bg: #141413; --panel: #201f1e; --ink: #f0efec; --muted: #aeada9; --line: #393836; --accent: #ff8a66; --btn: #ecebe7; --onbtn: #1f1e1d; --danger: #f0b35a; --notice: #43211a; --nav: #0c0c0b; --navmuted: #aeada9; --mark: #f0562c; } }
+
+/* 桜鼠 さくらねず */
+[data-palette="sakuranezu"] { --bg: #f7f2f4; --panel: #ffffff; --ink: #2f2430; --muted: #6b5b69; --line: #e4d8de; --accent: #943a4a; --btn: #943a4a; --onbtn: #ffffff; --danger: #8a4b00; --notice: #f8e1e5; --nav: #413042; --navmuted: #d5c5d2; --mark: #f0a8b4;
+  --spine-1: #9e3d3f; --spine-2: #f0a8b4; --spine-3: #594255; --spine-4: #b08fa3; --spine-5: #a8bf93; --spine-6: #8c6a7a;
+  --logo-bg: #413042; --logo-wheel: #f0a8b4; --logo-page: #f9f2f5; --seal: #9e3d3f; }
+@media (prefers-color-scheme: dark) { [data-palette="sakuranezu"] { --bg: #171218; --panel: #231b24; --ink: #f3ebf0; --muted: #b9a8b5; --line: #3e323e; --accent: #f0a8b4; --btn: #f0a8b4; --onbtn: #2a1520; --danger: #f0b35a; --notice: #47293a; --nav: #0f0b10; --navmuted: #b9a8b5; --mark: #f0a8b4; } }
+
+/* 利休 りきゅう */
+[data-palette="rikyu"] { --bg: #f4f4ea; --panel: #fffffa; --ink: #1f2a1c; --muted: #58614f; --line: #d8dac6; --accent: #2f6340; --btn: #2f6340; --onbtn: #ffffff; --danger: #a03a22; --notice: #e8ebc8; --nav: #24331f; --navmuted: #c0c8b0; --mark: #c5c56a;
+  --spine-1: #316745; --spine-2: #c5c56a; --spine-3: #888e7e; --spine-4: #9c7b45; --spine-5: #6b8a4e; --spine-6: #a8553a;
+  --logo-bg: #24331f; --logo-wheel: #c5c56a; --logo-page: #f7f4e6; --seal: #316745; }
+@media (prefers-color-scheme: dark) { [data-palette="rikyu"] { --bg: #12170f; --panel: #1c2318; --ink: #ebeee0; --muted: #a9b19a; --line: #343e2d; --accent: #c5c56a; --btn: #c5c56a; --onbtn: #1a2114; --danger: #ff9d82; --notice: #333a1d; --nav: #0b0f09; --navmuted: #a9b19a; --mark: #c5c56a; } }
+
+/* 柿渋 かきしぶ */
+[data-palette="kakishibu"] { --bg: #f6f3ec; --panel: #fffefa; --ink: #2e221b; --muted: #6a5a4e; --line: #e0d8ca; --accent: #93472a; --btn: #93472a; --onbtn: #ffffff; --danger: #9c1f2e; --notice: #f6e2d3; --nav: #3b2a20; --navmuted: #d3c3b3; --mark: #ed7f4f;
+  --spine-1: #9f563a; --spine-2: #ed7f4f; --spine-3: #543f32; --spine-4: #d3a243; --spine-5: #7d8a6a; --spine-6: #c9a88a;
+  --logo-bg: #3b2a20; --logo-wheel: #ed7f4f; --logo-page: #f7f4ec; --seal: #9f563a; }
+@media (prefers-color-scheme: dark) { [data-palette="kakishibu"] { --bg: #17110d; --panel: #231a15; --ink: #f3ebe1; --muted: #b8a797; --line: #40322a; --accent: #f59a72; --btn: #ed7f4f; --onbtn: #1e130d; --danger: #ff8f9a; --notice: #452a1d; --nav: #0f0a07; --navmuted: #b8a797; --mark: #ed7f4f; } }
+
+/* 浅葱 あさぎ */
+[data-palette="asagi"] { --bg: #f0f6f6; --panel: #ffffff; --ink: #1a282e; --muted: #4f6167; --line: #cfdddf; --accent: #006f78; --btn: #006f78; --onbtn: #ffffff; --danger: #a83232; --notice: #d9f0f1; --nav: #1f2f37; --navmuted: #b3c7cc; --mark: #4fc7d0;
+  --spine-1: #00a3af; --spine-2: #83ccd2; --spine-3: #2b3a42; --spine-4: #e0c84a; --spine-5: #5b8a9a; --spine-6: #c97b63;
+  --logo-bg: #1f2f37; --logo-wheel: #4fc7d0; --logo-page: #f0f6f6; --seal: #00808a; }
+@media (prefers-color-scheme: dark) { [data-palette="asagi"] { --bg: #0d1518; --panel: #162126; --ink: #e5f0f1; --muted: #9bb0b5; --line: #2a3a40; --accent: #5ccbd4; --btn: #5ccbd4; --onbtn: #0b1a1d; --danger: #ff9a90; --notice: #153a40; --nav: #080e10; --navmuted: #9bb0b5; --mark: #4fc7d0; } }

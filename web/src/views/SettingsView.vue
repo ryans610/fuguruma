@@ -1,0 +1,42 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { api, messageOf } from '../api'
+import AppLogo from '../components/AppLogo.vue'
+import LibrarySeal from '../components/LibrarySeal.vue'
+import Wordmark from '../components/Wordmark.vue'
+import { setTheme, theme, themes } from '../theme'
+
+const error = ref('')
+async function logout() {
+  try { await api.logout(); location.assign('/') } catch (e) { error.value = messageOf(e) }
+}
+</script>
+
+<template>
+  <main>
+    <header class="bar"><h1>設定</h1></header>
+    <section>
+      <h2>主題</h2>
+      <div class="themes" role="radiogroup" aria-label="主題">
+        <label v-for="t in themes" :key="t.id" :data-palette="t.id">
+          <input type="radio" name="theme" class="sr" :value="t.id" :checked="theme === t.id" @change="setTheme(t.id)" />
+          <AppLogo />
+          <span class="name"><strong lang="ja">{{ t.name }}</strong><span class="sub" lang="ja">{{ t.kana }}</span></span>
+          <span class="chips" aria-hidden="true"><i v-for="n in 5" :key="n" :style="{ background: `var(--spine-${n})` }" /></span>
+        </label>
+      </div>
+      <p class="hint">只影響這台裝置。深色或淺色跟著手機設定，主畫面的圖示固定是朱印。</p>
+    </section>
+    <section>
+      <h2>資料</h2>
+      <RouterLink class="button" to="/import">匯入讀墨書櫃</RouterLink>
+    </section>
+    <p v-if="error" role="alert">{{ error }}</p>
+    <button class="quiet danger" @click="logout">登出</button>
+    <footer class="about">
+      <Wordmark />
+      <LibrarySeal />
+      <p>部分書目資料來自國家圖書館「臺灣出版新書預告書訊」，依政府資料開放授權條款第 1 版使用。</p>
+    </footer>
+  </main>
+</template>
