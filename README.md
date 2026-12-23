@@ -1,4 +1,10 @@
-# FUGURUMA 積ん読文車
+<h1 align="center">
+  <img src="design/shuin/J4-half-wheel-logo.svg" width="128" height="128" alt=""><br><br>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="design/wordmark-centered-dark.svg">
+    <img src="design/wordmark-centered-light.svg" width="400" alt="FUGURUMA 積ん読文車">
+  </picture>
+</h1>
 
 A book catalogue for one person and their family and friends. Scan an ISBN with a phone to add a book. Several pen names can be marked as the same person, several publisher names as the same company, and publishers can belong to a group. Track reading status, link different editions of the same book, and import a Readmoo (讀墨) library.
 
