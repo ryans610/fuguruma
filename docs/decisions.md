@@ -29,7 +29,8 @@ Meaning of "Decided by":
 | GHCR images | Public | Owner |
 | Language of documents and commit messages | English; interface and code comments stay in Traditional Chinese | Owner |
 | Backend version and framework | .NET 10, Minimal API, EF Core | Default |
-| Backend and frontend hosting | Azure Container Apps, Cloudflare Pages | Default |
+| Backend hosting | Azure Container Apps | Default |
+| Frontend hosting | Cloudflare Workers with static assets | Owner |
 | Sign-in | Google sign-in + email allowlist | Default |
 | Wordmark font | Zen Antique | Default |
 
@@ -75,9 +76,11 @@ Complex logic (search, import, edition linking) lives in Postgres functions. Imp
 
 As of 27.2, iOS Safari still disables the native `BarcodeDetector` by default, so a replacement package based on ZXing WASM is used. The wasm is served from this site and does not depend on a CDN. Only barcodes starting with 978 or 979 with a valid check digit are accepted, so the price barcode next to the ISBN is ignored.
 
-### Frontend and backend domains: a Pages Function proxies `/api`
+### Frontend and backend domains: a Cloudflare Worker proxies `/api`
 
 Safari blocks third-party cookies, so sign-in fails when the frontend and backend are on different domains. With the proxy, the browser sees only one domain. The backend uses `PublicOrigin` to restore the public URL, which keeps Google's `redirect_uri` correct.
+
+The plan was a Pages Function. The site was created as a Worker instead, where `functions/` is ignored, so the proxy moved to `web/worker.ts`. `API_ORIGIN` is set in the Cloudflare dashboard to keep the host out of git, and `keep_vars` stops deployments from deleting it.
 
 ### Sign-in
 

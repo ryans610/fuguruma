@@ -55,7 +55,7 @@ src/Fuguruma.Core/     pure logic: ISBN, author field parsing
 src/Fuguruma.Api/      Minimal API. Endpoints/, Lookup/ (bibliographic lookup), Auth/, Data/
 tests/                 Core.Checks is pure logic; Api.Tests are integration tests on real Postgres
 tools/ncl/             NCL CSV → read-only SQLite
-web/                   Vue 3 PWA; functions/ is the /api proxy on Cloudflare Pages
+web/                   Vue 3 PWA; worker.ts is the /api proxy on Cloudflare Workers
 design/                assets, exploration records, generator scripts
 .github/workflows/     deploy, ncl-monthly, backup
 ```
@@ -75,6 +75,7 @@ design/                assets, exploration records, generator scripts
 - **Workflows must not use `pull_request_target`** or expose secrets to external PRs.
 - **Do not remove the `keepalive` job in `ncl-monthly.yml`.** Schedules in a public repo are disabled after 60 days without activity. Add any new scheduled workflow to its list.
 - **Pin third-party Actions to a commit SHA** and give `permissions` the minimum.
+- **Keep `run_worker_first` for `/api/*` in `web/wrangler.jsonc`.** Without it, opening an `/api/` URL directly returns the home page, which breaks the Google sign-in callback.
 - **The barcode scanner wasm is served from this site**, never loaded from a CDN.
 - **`web/src/palettes.css` is generated.** Edit `design/scripts/themes.py`, then run `build_assets.py`.
 

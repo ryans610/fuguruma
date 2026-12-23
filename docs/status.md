@@ -19,6 +19,7 @@ Last updated: 2026-12-24. Update this file whenever something is finished or ver
 | Backup: export, encrypt, decrypt, restore | Rehearsed locally, never uploaded to Google Drive |
 | Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked. **The API has not been run against it yet** |
 | `deploy.yml` up to the Azure sign-in | First run on GitHub, 2026-12-24: all tests pass, both images are built and pushed, and both can be pulled without signing in |
+| `/api` proxy in `web/worker.ts` | Run locally with `wrangler dev` in front of the real API: JSON, POST, the sign-in redirect, the callback as a page navigation, and the home page for other paths |
 | `ncl-monthly.yml`, `backup.yml` | Syntax checked with actionlint only |
 | No secrets in the first push | gitleaks 8.30.1 on the full git history (7 commits), 2026-12-24 |
 
@@ -30,7 +31,8 @@ Last updated: 2026-12-24. Update this file whenever something is finished or ver
 - [ ] Whether `keepalive` keeps schedules enabled beyond 60 days (not covered by GitHub's docs, only known after 60 days without commits)
 - [ ] Container Apps pulling the public GHCR image without signing in
 - [ ] Real NCL CSV files
-- [ ] Azure and Cloudflare deployment
+- [ ] Azure deployment
+- [ ] The `/api` proxy on Cloudflare itself (the site is online, but the API is not)
 - [ ] Uploading backups to Google Drive
 - [ ] A real iPhone camera, and Google sign-in after adding to the home screen
 - [ ] A real Readmoo account

@@ -13,3 +13,4 @@ appsettings.*.local.json
 *.dump
 *.gpg
 .neon
+.wrangler/

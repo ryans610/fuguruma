@@ -43,7 +43,7 @@ builder.Services.AddScoped<LookupService>();
 
 var app = builder.Build();
 
-// 使用者看到的是 Cloudflare Pages 的網址，但請求由 Pages Function 轉送過來。
+// 使用者看到的是 Cloudflare 的網址，但請求由 Worker（web/worker.ts）轉送過來。
 // 這裡改回對外網址，Google 登入的 redirect_uri 和 cookie 才會正確。
 if (cfg["PublicOrigin"] is { Length: > 0 } origin)
 {

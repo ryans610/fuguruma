@@ -10,7 +10,7 @@ A book catalogue for one person and their family and friends. Scan an ISBN with 
 
 | Part | Technology | Location |
 |---|---|---|
-| Frontend | Vue 3, Vite, TypeScript, PWA | `web/`, deployed to Cloudflare Pages |
+| Frontend | Vue 3, Vite, TypeScript, PWA | `web/`, deployed to Cloudflare Workers |
 | Backend | .NET 10 Minimal API, EF Core | `src/`, deployed to Azure Container Apps |
 | Database | Neon Postgres with RLS | `db/` |
 | NCL bibliography | Read-only SQLite, bundled in the image | `tools/ncl/` |
@@ -48,13 +48,13 @@ This is the connection string for the API. Use the **direct** host, without `-po
 Host=<ep-xxx.ap-southeast-1.aws.neon.tech>;Database=<neondb>;Username=fuguruma_app;Password=<password>;SSL Mode=VerifyFull;Maximum Pool Size=5;Timeout=30
 ```
 
-### 3. Cloudflare Pages
+### 3. Cloudflare Workers
 
-Connect this repo. Set Root directory to `web`, Build command to `npm run build` and Output to `dist`. Note the URL, for example `https://fuguruma.pages.dev`. Leave `API_ORIGIN` until step 5.
+Create a Worker from this repo and name it `fuguruma`, the same as `name` in `web/wrangler.jsonc`. Set Root directory to `web`, Build command to `npm run build` and Deploy command to `npx wrangler deploy`. Note the site URL, for example `https://fuguruma.<account>.workers.dev`. Leave `API_ORIGIN` until step 5. Until then, `/api` returns 503.
 
 ### 4. Google
 
-In Google Cloud Console, create an OAuth client of type "Web application" with the redirect URI `<Pages URL>/api/auth/callback`. In the same project, enable the Books API, create an API key and restrict it to the Books API.
+In Google Cloud Console, create an OAuth client of type "Web application" with the redirect URI `<site URL>/api/auth/callback`. In the same project, enable the Books API, create an API key and restrict it to the Books API.
 
 Publish the OAuth consent screen to production. Do not leave it in "Testing".
 
@@ -69,7 +69,7 @@ az containerapp create -n $APP -g $RG --environment fuguruma-env \
   --min-replicas 0 --max-replicas 1 --cpu 0.25 --memory 0.5Gi \
   --secrets db='<Neon connection string>' google='<Google client secret>' books='<Books API key>' \
   --env-vars ConnectionStrings__Db=secretref:db Google__ClientSecret=secretref:google GoogleBooks__ApiKey=secretref:books \
-             Google__ClientId='<Google client ID>' PublicOrigin='<Pages URL>'
+             Google__ClientId='<Google client ID>' PublicOrigin='<site URL>'
 ```
 
 The images are public on GHCR, so Container Apps can pull them without signing in and no PAT is needed. Step 7 covers what to do if they were created as private.
@@ -84,7 +84,7 @@ SUB=$(gh api repos/$REPO/actions/oidc/customization/sub --jq .sub_claim_prefix)
 az ad app federated-credential create --id $ID --parameters "{\"name\":\"main\",\"issuer\":\"https://token.actions.githubusercontent.com\",\"subject\":\"$SUB:ref:refs/heads/main\",\"audiences\":[\"api://AzureADTokenExchange\"]}"
 ```
 
-Go back to Cloudflare Pages and add the environment variable `API_ORIGIN` with the Container Apps URL, for example `https://fuguruma-api.xxx.southeastasia.azurecontainerapps.io`. Then redeploy once.
+Go back to the Worker in Cloudflare. Under Settings → Variables and Secrets, add `API_ORIGIN` with the Container Apps URL, for example `https://fuguruma-api.xxx.southeastasia.azurecontainerapps.io`.
 
 Finally, set a budget alert in Azure. It only sends a notification. It does not stop the service.
 
@@ -119,7 +119,7 @@ Save the whole JSON it prints as `GDRIVE_TOKEN`.
 2. Push to `main`. The "部署 API" (deploy API) workflow runs automatically. It needs the Azure settings from steps 5 and 6, and stops at the Azure sign-in without them.
 3. If the run stops at "確認映像檔是公開的" (check that the image is public), the packages were created as private. On your GitHub profile, open Packages and make both `<repo>/api` and `<repo>/ncl` public: Package settings → Danger Zone → Change visibility → Public. This is needed only once, and **a public package cannot be made private again**. Then re-run the failed job.
 4. Run the "更新國圖書目" (update NCL bibliography) workflow manually with `legacy_from` set to `202401`. It triggers another deployment when it finishes.
-5. On an iPhone, open the Pages URL in Safari, then Share → Add to Home Screen.
+5. On an iPhone, open the site URL in Safari, then Share → Add to Home Screen.
 
 ### Disabled schedules
 
