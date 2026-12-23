@@ -49,7 +49,8 @@ jobs:
       - name: 映像檔名稱（GHCR 只接受小寫）
         run: |
           repo="ghcr.io/${GITHUB_REPOSITORY,,}"
-          { echo "API_IMAGE=$repo/api:$GITHUB_SHA"; echo "NCL_IMAGE=$repo/ncl:latest"; } >> "$GITHUB_ENV"
+          # 國圖每月更新時程式沒變。標籤只用 commit 的話，Azure 看不出有新映像檔，會繼續跑舊的
+          { echo "API_IMAGE=$repo/api:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"; echo "NCL_IMAGE=$repo/ncl:latest"; } >> "$GITHUB_ENV"
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3

@@ -21,14 +21,15 @@ Last updated: 2026-12-24. Update this file whenever something is finished or ver
 | Production site: Cloudflare Worker, Azure Container Apps, Neon | Set up by hand on 2026-12-24. The API answers through the Worker, signed-out requests get 401, and the administrator signed in with a real Google account. Container Apps pulled the public GHCR image without signing in. The owner also imported a real Readmoo library there. **Scanning and ISBN lookup have not been tried there yet** |
 | `deploy.yml` | Full run on GitHub, 2026-12-24: tests, images, Azure sign-in through OIDC, and the new revision starts |
 | `/api` proxy in `web/worker.ts` | Run locally with `wrangler dev` in front of the real API: JSON, POST, the sign-in redirect, the callback as a page navigation, and the home page for other paths |
-| `ncl-monthly.yml`, `backup.yml` | Syntax checked with actionlint only |
+| `ncl-monthly.yml` | First run on GitHub, 2026-12-24, with `legacy_from=202401`: every month from 202401 to 202611 downloaded, 181,396 records, 22.2 MB |
+| `backup.yml` | Syntax checked with actionlint only |
 | No secrets in the first push | gitleaks 8.30.1 on the full git history (7 commits), 2026-12-24 |
 
 ## Never verified
 
-- [ ] Running the NCL update and backup workflows, including whether GitHub can reach the NCL
+- [ ] Running the backup workflow
+- [ ] An NCL update without code changes reaching the running container (image tags now differ on every deployment)
 - [ ] Whether `keepalive` keeps schedules enabled beyond 60 days (not covered by GitHub's docs, only known after 60 days without commits)
-- [ ] Real NCL CSV files
 - [ ] Scanning and looking up books on the production site, including Google Books with the real key
 - [ ] Delivery of the Azure budget alert
 - [ ] Uploading backups to Google Drive
@@ -51,7 +52,7 @@ docker build --build-arg NCL_IMAGE=ncl-local -t fuguruma-api .
 
 ### 4. Deploy
 
-Follow `README.md`. **Steps 2 to 5 of the README are done**, and so are the Azure values in step 6. The site is online and `deploy.yml` updates the API. It runs only when a push changes the paths listed in the file. The backup secrets in step 6 are still missing, so there are no backups yet. Next, run "更新國圖書目" (update NCL bibliography), which is the earliest way to find out whether GitHub can reach the NCL.
+Follow `README.md`. **Steps 2 to 5 of the README are done**, and so are the Azure values in step 6. The site is online and `deploy.yml` updates the API. It runs only when a push changes the paths listed in the file. The backup secrets in step 6 are still missing, so there are no backups yet. "更新國圖書目" (update NCL bibliography) has run once and runs monthly from now on.
 
 ### 5. Test on a real device
 
