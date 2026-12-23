@@ -33,3 +33,6 @@ export function startTheme() {
   syncStatusBar()
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncStatusBar)
 }
+
+/** 同一系列用同一個書背顏色 */
+export const spine = (key: string) => { let h = 0; for (const c of key) h = (h * 31 + c.codePointAt(0)!) >>> 0; return `var(--spine-${(h % 6) + 1})` }

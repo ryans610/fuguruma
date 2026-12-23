@@ -87,9 +87,9 @@ def api(route):
         return route.fulfill(json=dict(isbn=path.split('/')[-1], owned=None, ownedKinds=[], info=dict(title='山徑筆記', authors=[dict(name='陳志文', role='著')],
                                        publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館')))
     if path.startswith('/books?'):
-        found = [w for w in WORKS if 'status=' not in path or f"status={w['status']}" in path]
+        found = [w for w in WORKS if ('status=' not in path or f"status={w['status']}" in path) and ('series=s1' not in path or w['series'])]
         return route.fulfill(json=dict(total=len(found), items=found))
-    fixed = {'/books': dict(id='x', workId='w9', isNew=True, similar=SIMILAR), '/works/suggestions': SIMILAR, '/series': [dict(id='s1', name='星海系列')],
+    fixed = {'/books': dict(id='x', workId='w9', isNew=True, similar=SIMILAR), '/works/suggestions': SIMILAR, '/series': [dict(id='s1', name='星海系列', count=2), dict(id='s2', name='空的系列', count=0), dict(id='s3', name='山徑系列', count=1)],
              '/import/readmoo': dict(added=2, attached=0, updated=0, unchanged=0), '/authors': AUTHORS, '/publishers': PUBLISHERS}
     return route.fulfill(json=fixed[path]) if path in fixed else route.fulfill(status=204, body='')
 
@@ -166,6 +166,17 @@ def test_app(browser, readmoo_file):
     g.click('.detail >> text=拆開 >> nth=1'); g.wait_for_timeout(300)
     ok('藏書：拆開版本', sent[-1][1] == '/books/b2/split')
 
+    g.click('.segment >> text=系列'); g.wait_for_selector('.folds > li')
+    ok('系列：只列有書的系列', g.locator('.folds > li > .book .title').all_inner_texts() == ['星海系列', '山徑系列'])
+    g.click('.folds > li > .book >> nth=0'); g.wait_for_selector('.folds .shelf li'); g.wait_for_timeout(200); shot('6-系列')
+    ok('系列：展開後列出裡面的書', g.locator('.folds .shelf .title').count() == 2)
+    g.click('.folds .shelf .book >> nth=0'); g.click('.detail >> text=閱讀中'); g.wait_for_timeout(100)
+    ok('系列：展開後也能改閱讀狀態', sent[-1] == ('PUT', '/works/w1/status', dict(status='reading')))
+    g.click('.folds > li > .book >> nth=0'); ok('系列：再點一次收合', g.locator('.folds .shelf').count() == 0)
+    g.fill('input[type=search]', '山徑'); ok('系列：搜尋名稱', g.locator('.folds > li').count() == 1)
+    g.reload(); g.wait_for_selector('.folds > li'); ok('系列：重新整理後還在系列', g.locator('.folds > li').count() == 2)
+    g.click('nav >> text=藏書'); g.wait_for_selector('.tabs'); ok('系列：點藏書回到書', g.locator('.folds').count() == 0)
+
     g.goto(URL + '/names'); g.wait_for_selector('.checks li'); g.click('.checks label >> nth=1'); g.click('.checks label >> nth=2'); g.click('.sheet .primary'); g.wait_for_selector('.sheet', state='detached')
     ok('整理：設為同一人', sent[-1] == ('POST', '/authors/link', dict(nameIds=['a2', 'a3'], targetId=None, newName='林靜')))
 
@@ -191,7 +202,7 @@ def test_app(browser, readmoo_file):
     ok('主題：深色模式會換狀態列顏色', before != g.evaluate("document.querySelector('meta[name=theme-color]').content"))
 
     g.set_viewport_size(dict(width=320, height=640))
-    for path in ('/', '/scan', '/names', '/import', '/settings'):
+    for path in ('/', '/?view=series', '/scan', '/names', '/import', '/settings'):
         g.goto(URL + path); g.wait_for_timeout(500); width = g.evaluate('document.documentElement.scrollWidth')
         ok(f'320px 不會橫向捲動 {path}', width == 320, width)
         ok(f'標題列有 logo {path}', g.locator('header.bar .logo').is_visible() and g.locator('header.bar h1').is_visible())

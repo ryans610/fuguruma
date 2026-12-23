@@ -67,6 +67,10 @@ legend { font-size: .875rem; color: var(--muted); padding: 0; margin-bottom: .25
 .state { font-size: .8125rem; line-height: 1; padding: .3rem .5rem; border-radius: 1rem; border: 1px solid var(--line); color: var(--muted); }
 .state.reading { background: var(--btn); border-color: var(--btn); color: var(--onbtn); }
 .state.finished { background: var(--notice); border-color: transparent; color: var(--accent); }
+.folds > li > .book .side::after { content: ""; width: .5rem; height: .5rem; margin: .125rem .25rem; border: solid var(--muted); border-width: 0 2px 2px 0; rotate: 45deg; }
+.folds > li > .book[aria-expanded=true] .side::after { rotate: 225deg; }
+.folds > li > .shelf, .folds > li > .hint { margin-left: 1.125rem; }
+.folds > li > .shelf > li:last-child { border-bottom: 0; }
 .detail { padding: 0 0 1rem 1.125rem; display: grid; gap: .625rem; justify-items: start; }
 .detail .segment { width: 100%; }
 .editions { width: 100%; }

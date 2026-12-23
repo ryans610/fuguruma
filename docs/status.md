@@ -14,7 +14,7 @@ Last updated: 2026-12-24. Update this file whenever something is finished or ver
 | Database schema, alias and group search, user isolation, linking and splitting editions, import | Real Postgres 16, 17 and 18, `db/tests/` |
 | Upgrading a database with existing data to 003 | Real Postgres 16, with an owner that is not a superuser |
 | NCL import tool | Unit tests, **with handmade CSV files** |
-| Frontend: scanning, adding, status, editions, aliases, publisher groups, import, themes, 320px layout | `web/tests/smoke.py`, **with a simulated camera and fake API** |
+| Frontend: scanning, adding, series view, status, editions, aliases, publisher groups, import, themes, 320px layout | `web/tests/smoke.py`, **with a simulated camera and fake API** |
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
 | Backup: export, encrypt, decrypt, restore | Rehearsed locally, never uploaded to Google Drive |
 | Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked |

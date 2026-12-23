@@ -49,7 +49,8 @@ public static class BookEndpoints
             });
         });
 
-        api.MapGet("/series", async (AppDb db, CancellationToken ct) => Results.Ok(await db.Series.OrderBy(s => s.Name).Select(s => new { s.Id, s.Name }).ToListAsync(ct)));
+        api.MapGet("/series", async (AppDb db, CancellationToken ct) => Results.Ok(await db.Series.OrderBy(s => s.Name)
+            .Select(s => new { s.Id, s.Name, Count = db.Books.Where(b => b.SeriesId == s.Id).Select(b => b.WorkId).Distinct().Count() }).ToListAsync(ct)));
 
         api.MapPost("/books", async (BookInput r, AppDb db, CancellationToken ct) =>
         {

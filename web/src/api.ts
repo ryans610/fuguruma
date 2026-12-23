@@ -20,6 +20,7 @@ export interface BookInput {
   pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status
 }
 export interface Named { id: string; name: string }
+export interface SeriesRow extends Named { count: number }
 export interface AuthorNameRow extends Named { personId: string | null; isOverride: boolean }
 export interface PublisherNameRow extends Named { publisherId: string | null; isOverride: boolean }
 export interface PublisherRow extends Named { groupId: string | null }
@@ -59,7 +60,7 @@ export const api = {
   splitBook: (bookId: string) => call<void>('POST', `/books/${bookId}/split`),
   suggestions: () => call<Suggestion[]>('GET', '/works/suggestions'),
   importReadmoo: (items: ImportItem[]) => call<ImportResult>('POST', '/import/readmoo', { items }),
-  series: () => call<Named[]>('GET', '/series'),
+  series: () => call<SeriesRow[]>('GET', '/series'),
   authors: () => call<{ names: AuthorNameRow[]; targets: Named[] }>('GET', '/authors'),
   linkAuthors: (nameIds: string[], targetId: string | null, newName: string | null) => call<void>('POST', '/authors/link', { nameIds, targetId, newName }),
   publishers: () => call<{ names: PublisherNameRow[]; targets: PublisherRow[]; groups: Named[] }>('GET', '/publishers'),

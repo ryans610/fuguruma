@@ -177,6 +177,26 @@ public sealed class ApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task 系列的本數以作品計算()
+    {
+        var (u, other) = (await api.UserAsync(), await api.UserAsync());
+        var paper = await u.Post("/api/books", Book("星海", series: "星海", no: 1));
+        var ebook = await u.Post("/api/books", Book("星海：電子版", kind: "ebook", series: "星海", no: 1));
+        await u.Post("/api/books", Book("星海二", series: "星海", no: 2));
+        var single = await u.Post("/api/books", Book("山徑", series: "山"));
+        await u.Post("/api/books", Book("沒有系列"));
+        await other.Post("/api/books", Book("別人的星海", series: "星海"));
+        await u.Post("/api/works/link", new { workIds = new[] { Id(paper, "workId"), Id(ebook, "workId") } });
+        await u.Status(HttpMethod.Delete, $"/api/books/{Id(single, "id")}");
+
+        var series = await u.Get("/api/series");
+        Assert.Equal(2, series.GetArrayLength());
+        Assert.Equal(2, Named(series, "星海").GetProperty("count").GetInt32());
+        Assert.Equal(0, Named(series, "山").GetProperty("count").GetInt32());
+        Assert.Equal(2, (await u.Get($"/api/books?series={Id(Named(series, "星海"), "id")}")).GetProperty("total").GetInt64());
+    }
+
+    [Fact]
     public async Task 刪除書會清掉作品和持有版本()
     {
         var u = await api.UserAsync();
