@@ -1,0 +1,118 @@
+namespace Fuguruma.Api.Data;
+
+// 屬性名稱會自動轉成 snake_case 欄位名（見 AppDb）。資料表由 db/*.sql 建立，不使用 EF migration。
+
+public interface IOwned { Guid OwnerId { get; set; } }
+
+public sealed class AppUser
+{
+    public Guid Id { get; set; }
+    public required string Email { get; set; }
+    public string? GoogleSub { get; set; }
+    public string DisplayName { get; set; } = "";
+    public bool IsAdmin { get; set; }
+}
+
+public sealed class Person { public Guid Id { get; set; } = Guid.CreateVersion7(); public required string Name { get; set; } }
+
+/// <summary>書上印的作者署名。多個署名可指向同一個 Person。</summary>
+public sealed class AuthorName
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public required string Name { get; set; }
+    public Guid? PersonId { get; set; }
+}
+
+public sealed class PublisherGroup { public Guid Id { get; set; } = Guid.CreateVersion7(); public required string Name { get; set; } }
+
+public sealed class Publisher
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public required string Name { get; set; }
+    public Guid? GroupId { get; set; }
+}
+
+/// <summary>書上印的出版社名稱。多個名稱可指向同一家 Publisher。</summary>
+public sealed class PublisherName
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public required string Name { get; set; }
+    public Guid? PublisherId { get; set; }
+}
+
+public sealed class AuthorNameOverride : IOwned
+{
+    public Guid OwnerId { get; set; }
+    public Guid AuthorNameId { get; set; }
+    public Guid PersonId { get; set; }
+}
+
+public sealed class PublisherNameOverride : IOwned
+{
+    public Guid OwnerId { get; set; }
+    public Guid PublisherNameId { get; set; }
+    public Guid PublisherId { get; set; }
+}
+
+/// <summary>套用個人覆寫後的對應（唯讀 view）。</summary>
+public sealed class AuthorNameEffective { public Guid Id { get; set; } public string Name { get; set; } = ""; public Guid? PersonId { get; set; } public bool IsOverride { get; set; } }
+public sealed class PublisherNameEffective { public Guid Id { get; set; } public string Name { get; set; } = ""; public Guid? PublisherId { get; set; } public bool IsOverride { get; set; } }
+
+public sealed class Series : IOwned
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid OwnerId { get; set; }
+    public required string Name { get; set; }
+}
+
+/// <summary>同一本書的不同版本共用一個 Work，閱讀狀態記在這裡。</summary>
+public sealed class Work : IOwned
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid OwnerId { get; set; }
+    public string Status { get; set; } = "unread";
+    public DateOnly? FinishedOn { get; set; }
+}
+
+public sealed class Book : IOwned
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid OwnerId { get; set; }
+    public Guid WorkId { get; set; }
+    public long? Isbn { get; set; }
+    public required string Title { get; set; }
+    public Guid? PublisherNameId { get; set; }
+    public Guid? SeriesId { get; set; }
+    public decimal? SeriesNo { get; set; }
+    public string PubDate { get; set; } = "";
+    public string? CoverUrl { get; set; }
+    public string Note { get; set; } = "";
+}
+
+public sealed class BookAuthor : IOwned
+{
+    public Guid OwnerId { get; set; }
+    public Guid BookId { get; set; }
+    public Guid AuthorNameId { get; set; }
+    public string Role { get; set; } = "著";
+    public int Position { get; set; }
+}
+
+public sealed class Copy : IOwned
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid OwnerId { get; set; }
+    public Guid BookId { get; set; }
+    public required string Kind { get; set; }
+    public string Platform { get; set; } = "";
+    public string Location { get; set; } = "";
+    public string? Source { get; set; }
+    public string? ExternalId { get; set; }
+}
+
+public sealed class LookupCache
+{
+    public long Isbn { get; set; }
+    public required string Payload { get; set; }
+    public DateTimeOffset FetchedAt { get; set; } = DateTimeOffset.UtcNow;
+}
