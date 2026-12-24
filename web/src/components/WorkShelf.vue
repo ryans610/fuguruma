@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, groupLabel, messageOf, statusLabel, type Edition, type Status, type WorkRow } from '../api'
-import { size } from '../layout'
+import { covers, size } from '../layout'
 import { spine } from '../theme'
 
 defineProps<{ works: WorkRow[] }>()
@@ -11,6 +11,9 @@ type Linking = Pick<WorkRow, 'workId' | 'title'>
 const linking = defineModel<Linking | null>('linking', { required: true })
 const emit = defineEmits<{ changed: []; error: [message: string] }>()
 const open = ref('')
+/** 只有手機的清單在原地展開，其他情況直接開詳細資料 */
+const inline = computed(() => size.value === 'narrow' && !covers.value)
+const broken = reactive(new Set<string>())   // 載入失敗的封面
 const route = useRoute()
 const router = useRouter()
 
@@ -27,7 +30,7 @@ async function setStatus(w: WorkRow, s: Status) {
 function tap(w: WorkRow) {
   const from = linking.value
   if (!from) {
-    if (size.value !== 'narrow') return detail(w.workId)   // 有空間就直接開詳細資料，不在清單裡展開
+    if (!inline.value) return detail(w.workId)
     open.value = open.value === w.workId ? '' : w.workId
     return
   }
@@ -37,7 +40,7 @@ function tap(w: WorkRow) {
   act(async () => {
     await api.linkWorks([from.workId, w.workId])
     // 連在一起後只留下其中一個，要看還在的那個
-    if (size.value !== 'narrow') detail(await api.work(from.workId).then(() => from.workId, () => w.workId))
+    if (!inline.value) detail(await api.work(from.workId).then(() => from.workId, () => w.workId))
   })
 }
 /** 已經開著一本時換書不留紀錄，按一次上一頁就回到清單 */
@@ -45,16 +48,20 @@ const detail = (book: string) => router[route.query.book ? 'replace' : 'push']({
 </script>
 
 <template>
-  <ul class="shelf">
+  <ul class="shelf" :class="{ covers }">
     <li v-for="w in works" :key="w.workId" :style="{ '--spine': spine(w.series ?? w.authors ?? w.title) }">
-      <button class="book" :aria-expanded="size === 'narrow' ? open === w.workId : undefined" :aria-current="size !== 'narrow' && route.query.book === w.workId ? 'true' : undefined" :disabled="linking?.workId === w.workId" @click="tap(w)">
+      <button class="book work" :aria-expanded="inline ? open === w.workId : undefined" :aria-current="!inline && route.query.book === w.workId ? 'true' : undefined" :disabled="linking?.workId === w.workId" @click="tap(w)">
+        <template v-if="covers">
+          <img v-if="w.coverUrl && !broken.has(w.coverUrl)" class="art" :src="w.coverUrl" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="broken.add(w.coverUrl)" />
+          <span v-else class="art plain-art" aria-hidden="true">{{ w.title }}</span>
+        </template>
         <span class="title">{{ w.title }}</span>
         <span v-if="w.authors" class="sub">{{ w.authors }}</span>
         <span v-if="place(w)" class="sub">{{ place(w) }}</span>
         <span v-if="w.tags.length" class="sub">{{ w.tags.map((t) => `#${t}`).join(' ') }}</span>
         <span class="side"><span class="state" :class="w.status">{{ statusLabel[w.status] }}</span><span class="sub">{{ kinds(w) }}</span></span>
       </button>
-      <div v-if="size === 'narrow' && open === w.workId && !linking" class="detail">
+      <div v-if="inline && open === w.workId && !linking" class="detail">
         <div class="segment three" role="radiogroup" aria-label="閱讀狀態">
           <label v-for="(label, s) in statusLabel" :key="s"><input type="radio" :name="w.workId" :checked="w.status === s" @change="setStatus(w, s)" />{{ label }}</label>
         </div>

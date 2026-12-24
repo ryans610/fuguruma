@@ -187,7 +187,7 @@ def test_wide(browser):
     g.click('.book >> nth=2'); g.wait_for_selector('.page h2:has-text("山徑筆記")'); ok('寬：沒改過就直接換書', asked == [], asked or '')
     g.click('.book >> nth=0'); g.click('.page .card:has-text("書房 A3") >> text=編輯'); g.fill(name, '改到一半'); answer[0] = False
     g.click('.book >> nth=2'); g.wait_for_timeout(200); ok('寬：改到一半換書會先問，取消就留著', len(asked) == 1 and g.input_value(name) == '改到一半' and 'book=w1' in g.url)
-    g.click('nav >> text=整理'); g.wait_for_timeout(200); ok('寬：換分頁也會先問', len(asked) == 2 and g.input_value(name) == '改到一半')
+    g.click('nav >> text=整理'); g.wait_for_timeout(200); ok('寬：換分頁也會先問', len(asked) == 2 and g.input_value(name) == '改到一半', (asked, g.url))
     g.set_viewport_size(dict(width=820, height=1180)); g.wait_for_timeout(300); ok('轉成直的：變成側邊面板，改到一半的還在', g.input_value(name) == '改到一半' and modal())
     g.set_viewport_size(dict(width=1280, height=800)); g.wait_for_timeout(300); ok('轉回橫的：回到右欄，還在', g.input_value(name) == '改到一半' and not modal())
     answer[0] = True; g.click('.page >> text=關閉'); g.wait_for_selector('.dock'); ok('寬：同意放棄就關閉', len(asked) == 3)
@@ -204,7 +204,49 @@ def test_wide(browser):
     g.goto(URL + '/settings'); g.wait_for_selector('.page .themes'); ok('寬：直接開設定網址也是側邊面板', g.locator('main.library').count() == 1)
     g.click('.page >> text=匯入讀墨書櫃'); g.wait_for_selector('.page', state='detached'); ok('寬：從設定到匯入', g.url.endswith('/import'))
 
-    for width, height in ((700, 900), (820, 1180), (932, 430), (1100, 800), (1920, 1080)):
+    # 系列：左邊選，右邊列書
+    g.goto(URL + '/?view=series'); g.wait_for_selector('.tree button')
+    ok('寬：系列樹含同名的一項', g.locator('.tree button').all_inner_texts() == ['山徑系列\n1', '大宇宙\n3', '大宇宙\n1', '星海系列\n2'], g.locator('.tree button').all_inner_texts())
+    g.click('.tree button >> nth=1'); g.wait_for_timeout(200); ok('寬：選主系列列出底下全部', 'series=s4' in queries[-1] and 'direct' not in queries[-1], queries[-1])
+    g.click('.tree button >> nth=2'); g.wait_for_timeout(200); ok('寬：選同名的只列直接屬於它的', 'series=s4' in queries[-1] and 'direct=true' in queries[-1], queries[-1])
+    g.click('.tree button >> nth=3'); g.wait_for_selector('.browser .work >> nth=1'); g.click('.browser .work >> nth=1'); g.wait_for_selector('.page dl'); shot('25-寬系列')
+    ok('寬：系列、書、詳細資料三欄並排', box('.tree')['x'] < box('.browser .work')['x'] < box('.page')['x'] and box('.browser .work')['y'] < 400)
+    g.fill('main input[type=search]', '星海'); g.wait_for_timeout(200); ok('寬：搜尋系列', g.locator('.tree button').all_inner_texts() == ['星海系列\n2'])
+
+    # 快捷鍵
+    g.goto(URL); g.wait_for_selector('.shelf > li'); g.keyboard.press('/'); ok('快捷鍵：/ 到搜尋框，不會打出斜線', g.evaluate("document.activeElement.type") == 'search' and g.input_value('main input[type=search]') == '')
+    g.keyboard.press('ArrowDown'); g.wait_for_timeout(100); ok('快捷鍵：打字時方向鍵不換書', 'book=' not in g.url)
+    g.click('.work >> nth=0'); g.wait_for_selector('.page dl'); g.keyboard.press('ArrowDown'); g.wait_for_timeout(200); down = g.url; g.keyboard.press('ArrowUp'); g.wait_for_timeout(200)
+    ok('快捷鍵：上下換書', 'book=w2' in down and 'book=w1' in g.url); g.keyboard.press('Escape'); g.wait_for_selector('.dock'); ok('快捷鍵：Esc 關閉', 'book=' not in g.url)
+
+    # 封面牆
+    WORKS[1]['coverUrl'] = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='3'%3E%3Crect width='2' height='3' fill='%23467'/%3E%3C/svg%3E"; WORKS[2]['coverUrl'] = 'data:image/png,broken'
+    g.click('[aria-label=改成封面牆]'); g.reload(); g.wait_for_selector('.covers .work'); g.wait_for_timeout(300)
+    ok('封面牆：重新整理後還記得，沒有封面或載入失敗就顯示書名', g.locator('img.art').count() == 1 and g.locator('.plain-art').all_inner_texts() == ['星海的盡頭', '山徑筆記'], g.locator('.plain-art').all_inner_texts())
+    g.click('.work >> nth=0'); g.wait_for_selector('.page dl'); g.keyboard.press('ArrowRight'); g.wait_for_timeout(200); ok('封面牆：左右換書', 'book=w2' in g.url); shot('26-寬封面牆')
+    g.set_viewport_size(dict(width=390, height=844)); g.goto(URL); g.wait_for_selector('.covers .work'); shot('27-手機封面牆'); g.click('.work >> nth=1'); g.wait_for_selector('.page dl'); ok('封面牆：手機上點了直接開詳細資料', modal()); g.click('.page >> text=返回')
+    g.set_viewport_size(dict(width=1280, height=800)); g.goto(URL); g.click('[aria-label=改成清單]'); WORKS[1]['coverUrl'] = WORKS[2]['coverUrl'] = None
+
+    # 整理：左邊勾選，右邊設定
+    g.goto(URL + '/names'); g.wait_for_selector('.dock'); g.click('.checks label >> nth=1'); g.click('.checks label >> nth=2'); shot('28-寬整理')
+    ok('寬：整理的設定在右欄', box('.sheet')['x'] >= box('.checks')['x'] + box('.checks')['width'] and box('.sheet')['height'] == 800 and g.locator('.picked li').all_inner_texts() == ['林靜', 'Lin Ching'])
+    g.click('[aria-label="取消勾選 林靜"]'); ok('寬：從右欄取消勾選', not g.is_checked('.checks input >> nth=1') and g.locator('.picked li').count() == 1); g.click('.checks label >> nth=2'); g.wait_for_selector('.dock')
+    count = len(asked); g.click('.entries button >> nth=0'); g.wait_for_selector('.page'); ok('寬：編輯同一人在右欄，清單還能用', not modal() and box('.page')['x'] > 800); shot('29-寬整理編輯')
+    g.click('.page [aria-label^="移出"]'); answer[0] = False; g.click('.checks label >> nth=1'); ok('寬：編輯到一半勾選別的會先問，取消就不勾', len(asked) == count + 1 and not g.is_checked('.checks input >> nth=1') and g.locator('.page').count() == 1)
+    g.click('main > .segment >> text=標籤'); g.wait_for_timeout(100); ok('寬：編輯到一半換分類會先問，取消就留在原分類', len(asked) == count + 2 and g.locator('main > .segment label:has(:checked)').inner_text() == '作者' and g.locator('.page').count() == 1)
+    answer[0] = True; g.click('main > .segment >> text=標籤'); g.wait_for_selector('.entries button'); ok('寬：同意後換分類，只問一次', len(asked) == count + 3 and g.locator('.page').count() == 0)
+    g.click('.entries button >> nth=1'); g.wait_for_selector('.page'); ok('寬：標籤在右欄編輯', not modal()); g.keyboard.press('Escape'); g.wait_for_selector('.page', state='detached')
+    g.click('main > .segment >> text=系列'); g.click('.entries button >> nth=0'); g.wait_for_selector('.page'); g.click('.entries button:has-text("星海系列")'); g.wait_for_timeout(100); ok('寬：直接換另一個系列編輯', g.input_value('.page form > label input') == '星海系列' and len(asked) == count + 3)
+
+    # 新增、匯入
+    g.click('nav >> text=新增'); g.wait_for_selector('[aria-label=ISBN]'); ok('電腦：新增先輸入 ISBN，不開相機', g.locator('.scanner').count() == 0 and g.evaluate("document.activeElement.ariaLabel || document.activeElement.getAttribute('aria-label')") == 'ISBN')
+    g.keyboard.type(ISBN); g.keyboard.press('Enter'); g.wait_for_selector('.card'); shot('30-電腦新增'); ok('電腦：像條碼槍那樣輸入，表單在右邊', box('.card')['x'] > box('.status')['x'] + 300)
+    g.click('.card >> text=加入藏書'); g.wait_for_selector('.suggest'); ok('電腦：存好後游標回到 ISBN，可以接著輸入', g.evaluate("document.activeElement.getAttribute('aria-label')") == 'ISBN')
+    g.click('text=用相機掃描'); g.wait_for_selector('.scanner'); ok('電腦：按了才開相機', True)
+    g.goto(URL + '/import'); two = [h.bounding_box() for h in g.locator('main h2').all()]; ok('寬：匯入兩欄並排', two[0]['y'] == two[1]['y'] and two[1]['x'] > two[0]['x'] + 300)
+    g.goto(URL + '/names?tab=works'); g.wait_for_selector('.pairs li'); row = [x.bounding_box()['y'] for x in g.locator('.pairs li > *').all()]; ok('寬：相近的版本左右對照', max(row) - min(row) < 20, row)
+
+    for width, height in ((700, 900), (820, 1180), (932, 430), (1100, 800), (1400, 900), (1920, 1080)):
         g.set_viewport_size(dict(width=width, height=height)); wrong = []
         for path in ('/?book=w1', '/?view=series', '/scan', '/names', '/import'):
             g.goto(URL + path); g.wait_for_timeout(250)

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { api, ApiError, groupLabel, messageOf, statusLabel, type EditionDetail, type Status, type WorkDetail } from '../api'
+import { mayLeave } from '../unsaved'
 import BookEdit from './BookEdit.vue'
 import FullPage from './FullPage.vue'
 import TagEditor from './TagEditor.vue'
@@ -19,10 +20,8 @@ async function load() {
 onMounted(load)
 
 // 換書、關閉、上一頁和換分頁都會改網址，所以在這裡一起攔
-const edits = ref<InstanceType<typeof BookEdit>[]>([])
-const mayLeave = () => !edits.value.some((e) => e.changed()) || confirm('修改還沒儲存，要放棄嗎？')
 onBeforeRouteUpdate((to, from) => to.query.book === from.query.book || mayLeave())
-onBeforeRouteLeave(mayLeave)
+onBeforeRouteLeave(() => mayLeave())   // 每次都要是新的函式：路由用函式本身登記，共用的話前一個元件卸載時會一起移除
 
 const cover = computed(() => work.value?.editions.find((e) => e.coverUrl)?.coverUrl)
 const roleLabel = (role: string) => (role === '著' ? '作者' : role === '譯' ? '譯者' : role)
@@ -57,7 +56,7 @@ function remove(e: EditionDetail) {
       <label v-if="work.status === 'finished' && work.finishedOn" class="done">讀完的日期<input type="date" :value="work.finishedOn" required @change="($event.target as HTMLInputElement).value && setStatus('finished', ($event.target as HTMLInputElement).value)" /></label>
       <TagEditor :tags="work.tags" :busy="busy" @change="(tags) => act(() => api.setTags(id, tags))" @search="emit('search', $event)" />
       <section v-for="e in work.editions" :key="e.id" class="card">
-        <BookEdit v-if="editing === e.id" ref="edits" :edition="e" @cancel="editing = ''" @saved="editing = ''; act(async () => {})" />
+        <BookEdit v-if="editing === e.id" :edition="e" @cancel="editing = ''" @saved="editing = ''; act(async () => {})" />
         <template v-else>
         <h2>{{ e.title }}</h2>
         <dl>

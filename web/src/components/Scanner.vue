@@ -26,7 +26,7 @@ async function start() {
     loop(new BarcodeDetector({ formats: ['ean_13'] }))
   } catch (e) {
     problem.value = e instanceof DOMException && e.name === 'NotAllowedError'
-      ? '沒有相機權限。請到 iPhone「設定 → Safari → 相機」允許後，再重新整理。'
+      ? '沒有相機權限。請到「設定 → Safari → 相機」（iPhone、iPad）或瀏覽器的網站權限允許後，再重新整理。'
       : '相機打不開，可以改用下面的欄位輸入 ISBN。'
   }
 }

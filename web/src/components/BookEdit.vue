@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { api, messageOf, platforms, type EditionDetail } from '../api'
+import { useUnsaved } from '../unsaved'
 import BookFields from './BookFields.vue'
 
 const props = defineProps<{ edition: EditionDetail }>()
@@ -11,7 +12,7 @@ const f = ref({
   seriesNo: (e.seriesNo ?? '') as string | number, isbn: e.isbn ?? '', pubDate: e.pubDate, note: e.note, copies: e.copies.map((c) => ({ ...c })),
 })
 const original = JSON.stringify(f.value)
-defineExpose({ changed: () => JSON.stringify(f.value) !== original })
+useUnsaved(() => JSON.stringify(f.value) !== original)
 const busy = ref(false)
 const error = ref('')
 

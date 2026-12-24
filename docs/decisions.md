@@ -77,18 +77,22 @@ Complex logic (search, import, edition linking) lives in Postgres functions. Imp
 
 The layout follows the window width, not the device, so iPad split view and small desktop windows also work. The limits are in both `layout.ts` and `style.css` and must match.
 
-| Width | Navigation | Book details | Settings |
-|---|---|---|---|
-| Below 700px (phones) | Bottom bar | Full page | Page |
-| 700 to 1099px (iPad portrait) | Icons on the left | Panel sliding in from the right | Panel from the left |
-| 1100px and up (iPad landscape, desktop) | Icons and names on the left | Fixed right column, the list stays usable | Panel from the left |
+| Width | Navigation | Book details and editing | Settings | Series view |
+|---|---|---|---|---|
+| Below 700px (phones) | Bottom bar | Full page | Page | Nested folds |
+| 700 to 1099px (iPad portrait) | Icons on the left | Panel sliding in from the right | Panel from the left | Nested folds |
+| 1100px and up (iPad landscape, desktop) | Icons on the left, one line each from 1400px | Fixed right column, the list stays usable | Panel from the left | Tree, books and details side by side |
 
+- 整理 uses the same right column for the picked names and for editing a group. Adding and importing are two columns from 1100px.
 - `FullPage` is one `<dialog>` for all three. Changing the width only changes how it is shown, so rotating an iPad does not lose a half-edited book.
-- Leaving a book with unsaved edits asks first. The check is a route guard, because switching books, closing, going back and changing tabs all change the URL.
+- Leaving unsaved edits asks first (`unsaved.ts`). Each form registers whether it has changes, and route guards and the lists beside the form call `mayLeave`.
+- With a mouse and at least 700px, 掃描 becomes 新增: it starts with the ISBN field and opens the camera only on request. A USB barcode scanner that types like a keyboard should work there.
+- The cover grid is optional and remembered on the device. Books without a cover, or whose cover fails to load, show the title on a plain cover.
+- Shortcuts: `/` search, arrow keys change the open book, `Esc` closes the right column.
 - Settings is a panel so that the library stays visible while changing the theme.
 - Buttons keep their touch size at every width, because an iPad in landscape gets the widest layout.
 - Rejected: a top navigation bar (uses up height), filters in a left column (too cramped next to the details column), and a centered details window (covers the list).
-- Planned next: side-by-side layouts for 整理, the series view, adding and importing. After that, a cover grid and keyboard shortcuts.
+- Not done: a table with sortable columns and editing several books at once. Both need API changes.
 
 ### Scanning: `barcode-detector`
 

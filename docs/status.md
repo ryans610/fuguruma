@@ -15,7 +15,7 @@ Last updated: 2026-12-24. Update this file whenever something is finished or ver
 | Upgrading a database with existing data to 003 | Real Postgres 16, with an owner that is not a superuser |
 | Running the previous API version on a newer database | Its own integration tests with 004, and then 005, added. So both can be applied before deploying |
 | NCL import tool | Unit tests, **with handmade CSV files** |
-| Frontend: scanning, adding, nested series view, book details and editing, tags, status, editions, aliases, publisher groups and series groups with editing, merging series, import, themes, light and dark setting, 320px layout, tablet and desktop layouts from 700 to 1920px | `web/tests/smoke.py`, **with a simulated camera and fake API**. The tablet and desktop part was also run in Playwright's WebKit |
+| Frontend: scanning, adding, nested series view, book details and editing, tags, status, editions, aliases, publisher groups and series groups with editing, merging series, import, themes, light and dark setting, 320px layout, tablet and desktop layouts from 700 to 1920px, cover grid, keyboard shortcuts | `web/tests/smoke.py`, **with a simulated camera and fake API**. The tablet and desktop part was also run in Playwright's WebKit |
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
 | Backup: export, encrypt, decrypt, restore | Rehearsed locally, never uploaded to Google Drive |
 | Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. 004 and 005 applied on 2026-12-24 with all row counts unchanged. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked |
@@ -36,6 +36,8 @@ Last updated: 2026-12-24. Update this file whenever something is finished or ver
 - [ ] Uploading backups to Google Drive
 - [ ] A real iPhone camera, and Google sign-in after adding to the home screen
 - [ ] The tablet layout on a real iPad
+- [ ] Adding books with a real USB barcode scanner
+- [ ] The cover grid with real covers from other sites
 - [ ] ISBN hit rate
 
 ## Next steps

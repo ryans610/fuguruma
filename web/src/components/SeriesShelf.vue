@@ -25,14 +25,8 @@ async function load() {
   if (!leaf.value) { busy.value = false; return }
   busy.value = true
   try {
-    const all: WorkRow[] = []
-    for (;;) {   // API 一次最多給 200 本
-      const r = await api.books({ series: leaf.value, direct: true, limit: 200, offset: all.length })
-      if (mine !== run) return   // 已經改看別的系列
-      all.push(...r.items)
-      if (!r.items.length || all.length >= r.total) break
-    }
-    works.value = all
+    const found = await api.allBooks({ series: leaf.value, direct: true })
+    if (mine === run) works.value = found   // 不同就是已經改看別的系列
   } catch (e) { if (mine === run) emit('error', messageOf(e)) } finally { if (mine === run) busy.value = false }
 }
 watch(leaf, () => { works.value = []; load() })

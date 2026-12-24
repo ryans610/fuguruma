@@ -4,7 +4,10 @@ import { api, messageOf, type Lookup, type Suggestion } from '../api'
 import PageHeader from '../components/PageHeader.vue'
 import Scanner from '../components/Scanner.vue'
 import BookForm from '../components/BookForm.vue'
+import { desk, size } from '../layout'
 
+const camera = ref(!desk.value)   // 電腦多半用打的或條碼槍，按了才開相機
+const vFocus = { mounted: (el: HTMLElement) => { if (desk.value) el.focus() } }
 const current = ref<Lookup | null>(null)
 const looking = ref('')
 const error = ref('')
@@ -21,7 +24,7 @@ async function find(isbn: string) {
     current.value = await api.lookup(isbn)
     typed.value = ''
     await nextTick()
-    document.querySelector('.card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (size.value !== 'wide') document.querySelector('.card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   } catch (e) { error.value = messageOf(e) } finally { looking.value = '' }
 }
 const blank = () => (current.value = { isbn: '', owned: null, ownedKinds: [], info: null })
@@ -37,26 +40,35 @@ function saved(title: string, _work: string, found: Suggestion[]) {
 </script>
 
 <template>
-  <main>
-    <PageHeader title="掃描" />
-    <Scanner @found="find" />
-    <p class="status" aria-live="polite">
-      <template v-if="looking">查詢 {{ looking }}…</template>
-      <template v-else-if="current">確認後儲存，就能掃下一本。</template>
-      <template v-else-if="added.length">已加入「{{ added[0] }}」，這次共 {{ added.length }} 本。</template>
-      <template v-else>把書背面的條碼放進框內。</template>
-    </p>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <div v-for="s in similar" :key="s.workA + s.workB" class="notice suggest">
-      <span>你也有「{{ s.titleA }}」<span class="sub">{{ s.infoA }}</span>，是同一本書嗎？</span>
-      <button @click="link(s)">連在一起</button><button class="quiet" @click="similar = similar.filter((x) => x !== s)">不是</button>
+  <main class="columns scan">
+    <PageHeader :title="desk ? '新增' : '掃描'" />
+    <div>
+      <Scanner v-if="camera" @found="find" />
+      <p class="status" aria-live="polite">
+        <template v-if="looking">查詢 {{ looking }}…</template>
+        <template v-else-if="current">確認後儲存，就能{{ camera ? '掃' : '加' }}下一本。</template>
+        <template v-else-if="added.length">已加入「{{ added[0] }}」，這次共 {{ added.length }} 本。</template>
+        <template v-else-if="camera">把書背面的條碼放進框內。</template>
+        <template v-else>輸入 ISBN，或用條碼槍掃書背面的條碼。</template>
+      </p>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <div v-for="s in similar" :key="s.workA + s.workB" class="notice suggest">
+        <span>你也有「{{ s.titleA }}」<span class="sub">{{ s.infoA }}</span>，是同一本書嗎？</span>
+        <button @click="link(s)">連在一起</button><button class="quiet" @click="similar = similar.filter((x) => x !== s)">不是</button>
+      </div>
+      <template v-if="!current">
+        <form class="row" @submit.prevent="find(typed.trim())">
+          <input v-model="typed" v-focus class="grow" inputmode="text" autocapitalize="characters" :placeholder="camera ? '或輸入 ISBN' : 'ISBN'" aria-label="ISBN" required />
+          <button :disabled="!!looking">查詢</button>
+        </form>
+        <button v-if="!camera" @click="camera = true">用相機掃描</button>
+        <button class="quiet" @click="blank">沒有 ISBN，直接手動新增</button>
+      </template>
     </div>
-    <BookForm v-if="current" :key="current.isbn" :isbn="current.isbn" :info="current.info" :owned-kinds="current.ownedKinds"
-      :owned-title="current.owned?.title" @saved="saved" @cancel="current = null" />
-    <form v-else class="row" @submit.prevent="find(typed.trim())">
-      <input v-model="typed" class="grow" inputmode="text" autocapitalize="characters" placeholder="或輸入 ISBN" aria-label="ISBN" required />
-      <button :disabled="!!looking">查詢</button>
-    </form>
-    <button v-if="!current" class="quiet" @click="blank">沒有 ISBN，直接手動新增</button>
+    <div>
+      <BookForm v-if="current" :key="current.isbn" :isbn="current.isbn" :info="current.info" :owned-kinds="current.ownedKinds"
+        :owned-title="current.owned?.title" @saved="saved" @cancel="current = null" />
+      <p v-else-if="size === 'wide'" class="empty">查到的書會出現在這裡，確認後加入藏書。</p>
+    </div>
   </main>
 </template>

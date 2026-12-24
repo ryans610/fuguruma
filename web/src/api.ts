@@ -70,6 +70,15 @@ export const api = {
     // 部署時前端比後端早幾分鐘上線，舊後端的回應沒有 tags
     return call<{ total: number; items: WorkRow[] }>('GET', `/books?${q}`).then((r) => ({ ...r, items: r.items.map((w) => ({ ...w, tags: w.tags ?? [] })) }))
   },
+  /** 符合條件的全部。API 一次最多給 200 本 */
+  allBooks: async (p: Record<string, string | number | boolean | undefined>) => {
+    const all: WorkRow[] = []
+    for (;;) {
+      const r = await api.books({ ...p, limit: 200, offset: all.length })
+      all.push(...r.items)
+      if (!r.items.length || all.length >= r.total) return all
+    }
+  },
   work: (id: string) => call<WorkDetail>('GET', `/works/${id}`),
   addBook: (b: BookInput) => call<{ id: string; workId: string; isNew: boolean; similar: Suggestion[] }>('POST', '/books', b),
   editBook: (id: string, b: BookEdit) => call<void>('PUT', `/books/${id}`, b),

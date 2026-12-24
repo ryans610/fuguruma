@@ -2,13 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, messageOf, statusLabel, type Named, type SeriesRow, type WorkRow } from '../api'
+import DockHint from '../components/DockHint.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SearchBox from '../components/SearchBox.vue'
+import SeriesBrowser from '../components/SeriesBrowser.vue'
 import SeriesShelf from '../components/SeriesShelf.vue'
 import WorkDetail from '../components/WorkDetail.vue'
 import WorkShelf from '../components/WorkShelf.vue'
-import LibrarySeal from '../components/LibrarySeal.vue'
-import { size } from '../layout'
+import { covers, desk, setCovers, size } from '../layout'
 
 const route = useRoute()
 const router = useRouter()
@@ -82,6 +83,25 @@ function closeDetail() {
   if (size.value !== 'wide' && router.options.history.state.back) router.back()
   else router.replace({ query: { ...route.query, book: undefined } })
 }
+/** 方向鍵換書。清單只有上下，封面牆還有左右，上下跳一整列 */
+function arrows(e: KeyboardEvent) {
+  const at = e.target as Element
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) || size.value !== 'wide' || linking.value || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  if (document.querySelector('dialog:modal') || at.matches('input, select, textarea') || at.closest('.page')) return
+  const books = [...document.querySelectorAll<HTMLElement>('.library .work')]
+  const now = books.findIndex((b) => b.getAttribute('aria-current') === 'true' || b === at)
+  if (now < 0) return   // 沒有選書時，方向鍵照常捲動
+  const across = e.key === 'ArrowLeft' || e.key === 'ArrowRight'
+  if (across && !covers.value) return
+  e.preventDefault()
+  const step = across || !covers.value ? 1 : getComputedStyle(books[now]!.closest('ul')!).gridTemplateColumns.split(' ').length
+  const next = books[now + (e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -step : step)]
+  if (!next) return
+  next.focus()
+  next.click()
+}
+onMounted(() => addEventListener('keydown', arrows))
+onBeforeUnmount(() => removeEventListener('keydown', arrows))
 function link(w: { workId: string; title: string }) { linking.value = w; closeDetail() }
 function search(q: string) {
   clear()
@@ -94,10 +114,13 @@ function search(q: string) {
 </script>
 
 <template>
-  <main class="library" :class="{ linking }">
+  <main class="library split" :class="{ linking }">
     <PageHeader title="藏書">
       <span v-if="bySeries && optionsLoaded">{{ seriesShown.length }} 個系列</span>
       <span v-else-if="!bySeries && (!busy || works.length)">{{ total }} 本</span>
+      <button class="look" :aria-label="covers ? '改成清單' : '改成封面牆'" :title="covers ? '改成清單' : '改成封面牆'" @click="setCovers(!covers)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="covers ? 'M4 6h16M4 12h16M4 18h16' : 'M4 4h6v7H4zM14 4h6v7h-6zM4 14h6v6H4zM14 14h6v6h-6z'" /></svg>
+      </button>
     </PageHeader>
     <div class="segment" role="radiogroup" aria-label="檢視方式">
       <label><input type="radio" name="view" :checked="!bySeries" @change="view(false)" />書</label>
@@ -106,7 +129,8 @@ function search(q: string) {
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="bySeries">
       <SearchBox v-model="seriesQ" label="搜尋系列" placeholder="系列名稱" />
-      <SeriesShelf v-model:linking="linking" :series="seriesShown" :all="options.series" :revision="revision" @changed="changed" @error="error = $event" />
+      <SeriesBrowser v-if="size === 'wide'" v-model:linking="linking" :series="seriesShown" :all="options.series" :searching="!!seriesQ.trim()" :revision="revision" @changed="changed" @error="error = $event" />
+      <SeriesShelf v-else v-model:linking="linking" :series="seriesShown" :all="options.series" :revision="revision" @changed="changed" @error="error = $event" />
       <p v-if="!optionsLoaded && !error" class="empty">載入中…</p>
       <p v-else-if="optionsLoaded && !seriesShown.length" class="empty">{{ seriesQ ? '沒有符合的系列。' : '還沒有任何系列。' }}</p>
     </template>
@@ -139,6 +163,9 @@ function search(q: string) {
       <button @click="linking = null">取消</button>
     </div>
     <WorkDetail v-if="detail" :id="detail" :key="detail" @close="closeDetail" @changed="changed" @search="search" @link="link" />
-    <aside v-else-if="size === 'wide'" class="dock"><LibrarySeal /><p>{{ linking ? '點清單上的另一個版本。' : '點一本書，這裡會顯示詳細資料。' }}</p></aside>
+    <DockHint v-else>
+      <p>{{ linking ? '點清單上的另一個版本。' : '點一本書，這裡會顯示詳細資料。' }}</p>
+      <p v-if="desk && !linking" class="keys"><kbd>/</kbd> 搜尋　<kbd>↑</kbd> <kbd>↓</kbd> 換書　<kbd>Esc</kbd> 關閉</p>
+    </DockHint>
   </main>
 </template>

@@ -6,7 +6,7 @@ import AppLogo from './components/AppLogo.vue'
 import FullPage from './components/FullPage.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import Wordmark from './components/Wordmark.vue'
-import { size } from './layout'
+import { desk, size } from './layout'
 import { outdated } from './update'
 
 const state = ref<'loading' | 'out' | 'in' | 'error'>('loading')
@@ -41,6 +41,13 @@ watch([size, () => route.path], async () => {
   await router.replace('/')
   settings.value = true
 })
+/** 按 / 跳到搜尋框 */
+function slash(e: KeyboardEvent) {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog:modal') || (e.target as Element).matches('input, select, textarea')) return
+  const box = document.querySelector<HTMLInputElement>('main input[type=search]')
+  if (box) { e.preventDefault(); box.focus(); box.select() }
+}
+onMounted(() => addEventListener('keydown', slash))
 </script>
 
 <template>
@@ -64,7 +71,7 @@ watch([size, () => route.path], async () => {
     <nav>
       <span class="brand"><AppLogo /><strong>FUGURUMA</strong></span>
       <RouterLink to="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="icons.library" /></svg>藏書</RouterLink>
-      <RouterLink to="/scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="icons.scan" /></svg>掃描</RouterLink>
+      <RouterLink to="/scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="icons.scan" /></svg>{{ desk ? '新增' : '掃描' }}</RouterLink>
       <RouterLink to="/names"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="icons.names" /></svg>整理</RouterLink>
       <RouterLink v-if="size === 'narrow'" to="/settings">設定</RouterLink>
       <button v-else :aria-expanded="settings" @click="settings = true"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="icons.settings" /></svg>設定</button>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { size } from '../layout'
 
 /** 手機上是全頁，較寬時從側邊滑出。dock：最寬時固定在右欄，不擋住清單。dismissable：點旁邊就關閉，只用在不會弄丟資料的地方 */
@@ -17,6 +17,14 @@ function show() {
 }
 onMounted(show)
 watch(docked, show, { flush: 'post' })
+
+// 固定在右欄時不是對話框，瀏覽器不會處理 Esc。搜尋框的 Esc 是清除文字，選字中的 Esc 是取消選字
+function escape(e: KeyboardEvent) {
+  if (e.key !== 'Escape' || !docked.value || e.defaultPrevented || e.isComposing || document.querySelector('dialog:modal') || (e.target as Element).matches('[type=search], select')) return
+  emit('close')
+}
+onMounted(() => addEventListener('keydown', escape))
+onBeforeUnmount(() => removeEventListener('keydown', escape))
 
 // 按下和放開都在外面才算，從裡面拖曳選字到外面不算
 const outside = (e: MouseEvent) => { const r = dialog.value!.getBoundingClientRect(); return e.target === dialog.value && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) }

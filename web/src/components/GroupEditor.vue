@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { messageOf, type Edit, type Named } from '../api'
+import { mayLeave, useUnsaved } from '../unsaved'
 import FullPage from './FullPage.vue'
 import NamePicker from './NamePicker.vue'
 import SearchBox from './SearchBox.vue'
@@ -15,6 +17,8 @@ const props = defineProps<{
   fixed?: { name: string; note: string }
   candidates: (Named & { sub?: string })[]
   save: (e: Edit) => Promise<void>
+  /** slot 裡的欄位有沒有改過 */
+  touched?: boolean
 }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const MAX = 30
@@ -25,6 +29,10 @@ const added = reactive(new Map<string, Named>())
 const q = ref('')
 const busy = ref(false)
 const error = ref('')
+
+useUnsaved(() => !!props.touched || name.value !== props.name || removed.size > 0 || added.size > 0)
+onBeforeRouteLeave(() => mayLeave())   // 每次都要是新的函式：路由用函式本身登記，共用的話前一個元件卸載時會一起移除
+const close = () => { if (mayLeave()) emit('close') }
 
 const matches = computed(() => { const t = q.value.trim().toLowerCase(); return props.candidates.filter((c) => c.name.toLowerCase().includes(t)) })
 const found = computed(() => matches.value.filter((c) => !added.has(c.id)))
@@ -41,7 +49,7 @@ function dissolve() {
 </script>
 
 <template>
-  <FullPage :title="title" @close="emit('close')">
+  <FullPage :title="title" dock dismissable @close="close">
     <form @submit.prevent="submit()">
       <NamePicker v-if="options" v-model="name" :label="nameLabel" :options="choices" :suggestions="options" />
       <label v-else>{{ nameLabel }}<input v-model="name" pattern=".*\S.*" required /></label>

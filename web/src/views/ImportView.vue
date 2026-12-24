@@ -40,7 +40,7 @@ async function run() {
 </script>
 
 <template>
-  <main>
+  <main class="columns">
     <PageHeader title="匯入讀墨"><RouterLink to="/">回藏書</RouterLink></PageHeader>
     <section>
       <h2>1. 在電腦上匯出書櫃</h2>
@@ -52,22 +52,24 @@ async function run() {
       </ol>
       <button class="quiet" @click="copy">{{ copied ? '已複製。貼到書櫃頁的開發者主控台執行' : '書籤不能用？複製程式碼' }}</button>
     </section>
-    <section>
-      <h2>2. 選擇檔案</h2>
-      <input type="file" accept=".json,application/json" aria-label="匯出檔" @change="pick" />
-    </section>
-    <p v-if="error" role="alert">{{ error }}</p>
-    <section v-if="items.length && !result" class="card">
-      <p><strong>{{ chosen.length }} 本</strong></p>
-      <p class="sub">{{ (['finished', 'reading', 'unread'] as const).map((s) => `${statusLabel[s]} ${count(s)}`).join('、') }}</p>
-      <label v-if="magazineCount" class="check"><input v-model="magazines" type="checkbox" />也匯入 {{ magazineCount }} 本雜誌</label>
-      <button class="primary" :disabled="busy || !chosen.length" @click="run">{{ busy ? '匯入中…' : `匯入 ${chosen.length} 本` }}</button>
-    </section>
-    <section v-if="result" class="card" aria-live="polite">
-      <p><strong>匯入完成</strong></p>
-      <p>新增 {{ result.added }} 本，{{ result.attached }} 本加到已有的書，更新 {{ result.updated }} 本的閱讀狀態<template v-if="result.unchanged">，{{ result.unchanged }} 本沒有變動</template>。</p>
-      <RouterLink class="button primary" to="/names?tab=works">看看有沒有重複的版本</RouterLink>
-    </section>
+    <div>
+      <section>
+        <h2>2. 選擇檔案</h2>
+        <input type="file" accept=".json,application/json" aria-label="匯出檔" @change="pick" />
+      </section>
+      <p v-if="error" role="alert">{{ error }}</p>
+      <section v-if="items.length && !result" class="card">
+        <p><strong>{{ chosen.length }} 本</strong></p>
+        <p class="sub">{{ (['finished', 'reading', 'unread'] as const).map((s) => `${statusLabel[s]} ${count(s)}`).join('、') }}</p>
+        <label v-if="magazineCount" class="check"><input v-model="magazines" type="checkbox" />也匯入 {{ magazineCount }} 本雜誌</label>
+        <button class="primary" :disabled="busy || !chosen.length" @click="run">{{ busy ? '匯入中…' : `匯入 ${chosen.length} 本` }}</button>
+      </section>
+      <section v-if="result" class="card" aria-live="polite">
+        <p><strong>匯入完成</strong></p>
+        <p>新增 {{ result.added }} 本，{{ result.attached }} 本加到已有的書，更新 {{ result.updated }} 本的閱讀狀態<template v-if="result.unchanged">，{{ result.unchanged }} 本沒有變動</template>。</p>
+        <RouterLink class="button primary" to="/names?tab=works">看看有沒有重複的版本</RouterLink>
+      </section>
+    </div>
     <p class="hint">之後買了新書，重做一次就好。已匯入的書不會重複，閱讀狀態只會往前更新，不會蓋掉你自己標的「已閱讀」。</p>
   </main>
 </template>

@@ -9,3 +9,15 @@ function matches(query: string) {
 const medium = matches('(min-width: 700px)')
 const wide = matches('(min-width: 1100px)')
 export const size = computed(() => (wide.value ? 'wide' : medium.value ? 'medium' : 'narrow'))
+
+/** 用滑鼠的大螢幕：以打字為主，不自動開相機 */
+const mouse = matches('(hover: hover) and (pointer: fine)')
+export const desk = computed(() => mouse.value && size.value !== 'narrow')
+
+/** 藏書用清單或封面牆，只記在這台裝置 */
+const LOOK = 'look'
+export const covers = ref((() => { try { return localStorage.getItem(LOOK) === 'covers' } catch { return false } })())
+export function setCovers(on: boolean) {
+  covers.value = on
+  try { localStorage.setItem(LOOK, on ? 'covers' : 'list') } catch { /* 無痕模式：這次有效 */ }
+}
