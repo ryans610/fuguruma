@@ -62,6 +62,27 @@ The format was worked out with reference to the open source project [tarrragon/b
 
 A complete fake data sample is in `readmoo_store()` in `web/tests/smoke.py`.
 
+## Other ebook stores (not built)
+
+Researched on 2026-12-24 from public documentation and open source code only. **Nothing here was tried with a real account.** No store offers an official way to export a book list except where noted.
+
+| Store | Way in | Fields | Feasibility |
+|---|---|---|---|
+| Kobo | Pick the desktop app's `Kobo.sqlite` (or `KoboReader.sqlite` from an e-reader) and read it in the browser | Title, author, publisher, ISBN, series and number, reading status, last read date | High |
+| Kindle | Script run on `read.amazon.com`, like the Readmoo one | ASIN, title, authors, percentage read. **No ISBN or publisher** | High, but the format has changed several times |
+| Google Play | Books API with the user's permission: shelf 7 "My eBooks", shelf 1 "Purchased", shelf 4 "Have Read" | Everything in a Google Books volume, usually with ISBN | Medium: documented, but whether it lists all purchases is unknown |
+| 博客來 | Script on the web bookshelf. Open source downloaders use `appapi-ebook.books.com.tw`, but none of them lists the shelf | Unknown | Unknown until someone looks at a real shelf |
+| BOOK☆WALKER Taiwan, HyRead, Pubu | Script on the web bookshelf | Unknown | Unknown, no working example found |
+| Apple Books | `BKLibrary-*.sqlite` on a Mac, table `ZBKLIBRARYASSET` | Title, author, series, finished | Mac only |
+
+- **Kobo**: Windows path `%LOCALAPPDATA%\Kobo\Kobo Desktop Edition\Kobo.sqlite`, macOS `~/Library/Application Support/Kobo/Kobo Desktop Edition/Kobo.sqlite`. Table `content`, `ContentType = 6` is a book. `ReadStatus` 0 is unread, 1 and 3 reading, 2 finished. The table also holds previews and store recommendations; which `Accessibility` values mean "bought" must be checked with a real file. Reading it in the browser needs SQLite as wasm, served from this site. The database also holds highlights and account data, so do not upload the whole file.
+- **Kobo, not chosen**: `kobodl` signs in by pretending to be an e-reader and can export the library as JSON. It needs the user's account token, which this app should not handle.
+- **Kindle**: `GET /kindle-library/search?query=&libraryType=BOOKS&sortType=recency&querySize=50`, then `paginationToken`. Results are in `itemsList`. There is no finished flag, so "finished" would be a guess from the percentage.
+- **Google Play**: needs an extra OAuth scope, asked for only when importing. Check whether Google then requires app verification.
+- `import_books` already takes a source and a platform, so another store needs no database change. `ImportView` and `/import/readmoo` are the parts tied to Readmoo.
+
+Sources: [Kobo schema](https://ogkevin.github.io/kobo.koplugin/dev/database/kobo/01-schema.html), [Kobo desktop paths](https://community.obsidian.md/plugins/kobo-note-sync), [kobodl](https://github.com/subdavis/kobo-book-downloader), [Kindle script](https://gist.github.com/usayamadx/9c638d9b70bc714d6dd6043fcd54085f), [Google Books API](https://developers.google.com/books/docs/v1/using), [books-dl](https://github.com/tinidoooooooog/books-dl), [Apple Books](https://ryneandal.github.io/2026/05/07/exporting-book-metadata-from-apple-books)
+
 ## Sources not integrated yet
 
 ### NBINet (older books in Taiwan)
