@@ -66,6 +66,7 @@ onMounted(() => addEventListener('keydown', slash))
       <p v-if="reason === 'denied'" role="alert">這個 Google 帳號還沒有被加入，請聯絡管理者。</p>
       <p v-else-if="reason" role="alert">登入沒有完成，請再試一次。</p>
       <a class="button primary" href="/api/auth/login">用 Google 登入</a>
+      <a href="/privacy">隱私權政策</a>
     </template>
   </main>
   <template v-else>

@@ -56,7 +56,7 @@ Create a Worker from this repo and name it `fuguruma`, the same as `name` in `we
 
 In Google Cloud Console, create an OAuth client of type "Web application" with the redirect URI `<site URL>/api/auth/callback`. In the same project, enable the Books API, create an API key and restrict it to the Books API.
 
-Publish the OAuth consent screen to production. Do not leave it in "Testing".
+Publish the OAuth consent screen to production. Do not leave it in "Testing". Use `<site URL>` as the home page and `<site URL>/privacy` as the privacy policy. The policy is `web/public/privacy.html`; if you run your own copy, change it to describe your setup.
 
 ### 5. Azure
 

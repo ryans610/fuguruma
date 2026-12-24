@@ -160,6 +160,8 @@ def test_update(browser):
     g.evaluate("navigator.serviceWorker.register('/sw.js?new')"); g.wait_for_selector('.update'); g.screenshot(path=str(SHOTS / '19-有新版本.png'))
     ok('更新：新版下載好會提醒，320px 不會橫向捲動', g.evaluate('document.documentElement.scrollWidth') == 320)
     g.click('.update'); g.wait_for_selector('.update', state='detached'); g.wait_for_selector('.tabs'); ok('更新：點了就重新載入', True)
+    g.goto(URL + '/privacy'); ok('更新：隱私權政策不會被 service worker 換成首頁', g.evaluate('!!navigator.serviceWorker.controller') and g.locator('h1:has-text("隱私權政策")').count() == 1)
+    ok('隱私權政策：320px 不會橫向捲動', g.evaluate('document.documentElement.scrollWidth') == 320)
     ctx.close()
 
 
@@ -331,6 +333,8 @@ def test_app(browser, readmoo_file):
 
     signed_in = False
     g.goto(URL + '/?signin=denied'); g.wait_for_selector('text=還沒有被加入'); shot('1-登入')
+    g.click('text=隱私權政策'); g.wait_for_selector('h1:has-text("隱私權政策")'); shot('1-隱私權')
+    ok('沒登入也看得到隱私權政策', g.url.endswith('/privacy'))
     signed_in = True
 
     g.goto(URL + '/scan'); g.wait_for_selector('.card', timeout=20000)
