@@ -170,7 +170,7 @@ book ─ book_author ─ author_name ─ person
 - **Groups belong to the publisher, not to the printed name.** Putting an unmapped name in a group first creates a publisher with the same name.
 - **Aliases have one shared default, which each user can override.** Only administrators can change the default. Otherwise one person's mistake would affect everyone.
 - **Two layers: RLS and EF query filters.** If one is missed somewhere, the other still protects the data.
-- **Series form a tree** through `series.parent_id`. A book still belongs to one series. Filtering or searching a series includes everything below it. The API prevents cycles, and the recursive queries also stop if one exists.
+- **Series form a tree** through `series.parent_id`. A book still belongs to one series. Filtering or searching a series includes everything below it. The API prevents cycles, and the recursive queries also stop if one exists. In the series view, a main series that has books of its own also appears as the first entry under itself, holding only those books.
 - **Merging series is a real merge, unlike author and publisher aliases.** A series name is the user's own data, not something printed on the book. The old names are kept in `series_alias`, so a later import or a new book with an old name goes to the merged series. Splitting it again means moving the books by hand.
 - **Tags belong to the work**, like reading status, so all editions share them. There is no tag table: a tag exists only while a book uses it.
 - **Editing a book updates its copies in place** instead of recreating them, so an imported copy keeps its Readmoo ID and is still recognized on the next import.

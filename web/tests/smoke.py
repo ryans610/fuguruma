@@ -74,7 +74,8 @@ PUBLISHERS = dict(names=[dict(id='n1', name='青空文化', publisherId='u1', is
                          dict(id='n3', name='綠野書房', publisherId='u2', isOverride=False), dict(id='n4', name='山海社', publisherId=None, isOverride=False)],
                   targets=[dict(id='u1', name='青空文化', groupId='g1'), dict(id='u2', name='綠野書房', groupId='g1')], groups=[dict(id='g1', name='大集團'), dict(id='g2', name='沒人用')])
 SERIES = [dict(id='s1', name='星海系列', parentId='s4', count=2, own=2, aliases=['星海舊名']), dict(id='s2', name='空的系列', parentId=None, count=0, own=0, aliases=[]),
-          dict(id='s3', name='山徑系列', parentId=None, count=1, own=1, aliases=[]), dict(id='s4', name='大宇宙', parentId=None, count=2, own=0, aliases=[])]
+          dict(id='s3', name='山徑系列', parentId=None, count=1, own=1, aliases=[]), dict(id='s4', name='大宇宙', parentId=None, count=3, own=1, aliases=[])]
+PREQUEL = work('w4', '大宇宙前傳', '筆名甲', '大宇宙', None, 'unread', 'ebook', [edition('b5', '大宇宙前傳', 'ebook', 'Readmoo 讀墨', '青空文化')])
 sent = []
 queries = []
 signed_in = True
@@ -98,6 +99,8 @@ def api(route):
                                        publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館')))
     if path.startswith('/books?'):
         found = [w for w in WORKS if ('status=' not in path or f"status={w['status']}" in path) and ('series=' not in path or ('series=s1' in path and w['series']))]
+        if 'series=s4' in path:
+            found = [PREQUEL]
         queries.append(path)
         return route.fulfill(json=dict(total=len(found), items=found))
     if path.startswith('/works/w') and method == 'GET':
@@ -215,7 +218,12 @@ def test_app(browser, readmoo_file):
     g.click('.segment >> text=系列'); g.wait_for_selector('.folds > li')
     top = lambda: g.locator('main > .folds > li > .book .title').all_inner_texts()
     ok('系列：只列有書的最上層', top() == ['山徑系列', '大宇宙'], top())
-    g.click('.book:has-text("大宇宙")'); g.click('.folds .folds .book:has-text("星海系列")'); g.wait_for_selector('.folds .folds .shelf li'); g.wait_for_timeout(200); shot('6-系列')
+    g.click('.book:has-text("大宇宙")'); inner = g.locator('.folds .folds > li > .book').all_inner_texts()
+    ok('系列：主系列底下也列出同名的系列', [t.split('\n')[0] for t in inner] == ['大宇宙', '星海系列'] and '1 本' in inner[0] and '底下有' not in inner[0], inner)
+    ok('系列：同名的也算在底下的數量', '底下有 2 個系列' in g.locator('.book:has-text("大宇宙") >> nth=0').inner_text())
+    g.click('.folds .folds .book:has-text("大宇宙")'); g.wait_for_selector('.folds .folds .shelf li')
+    ok('系列：同名系列只列直接屬於它的書', g.locator('.folds .folds .shelf .title').all_inner_texts() == ['大宇宙前傳'] and 'series=s4' in queries[-1] and 'direct=true' in queries[-1], queries[-1])
+    g.click('.folds .folds .book:has-text("星海系列")'); g.wait_for_selector('.folds .folds .shelf li'); g.wait_for_timeout(200); shot('6-系列')
     ok('系列：展開兩層後列出裡面的書', g.locator('.folds .folds .shelf .title').count() == 2 and 'direct=true' in queries[-1])
     g.click('.folds .folds .shelf .book >> nth=0'); g.click('.detail >> text=閱讀中'); g.wait_for_timeout(100)
     ok('系列：展開後也能改閱讀狀態', sent[-1] == ('PUT', '/works/w1/status', dict(status='reading')))
@@ -255,7 +263,7 @@ def test_app(browser, readmoo_file):
     ok('整理：同一家全部移出', sent[-1] == ('PUT', '/publishers/u1', dict(name='青空文化', add=[], remove=['n1', 'n2'])), sent[-1])
 
     g.click('.segment >> text=系列'); g.wait_for_selector('.entries'); shot('10-系列整理')
-    ok('整理：系列照層次列出', g.locator('.entries button').all_inner_texts() == ['大宇宙\n2 本', '星海系列\n2 本'], g.locator('.entries button').all_inner_texts())
+    ok('整理：系列照層次列出', g.locator('.entries button').all_inner_texts() == ['大宇宙\n3 本', '星海系列\n2 本'], g.locator('.entries button').all_inner_texts())
     g.click('.checks label:has-text("星海系列")'); g.click('.checks label:has-text("山徑系列")')
     ok('整理：主系列的選項', g.locator('.names .check').all_inner_texts() == ['大宇宙', '星海系列', '山徑系列', '其他，自行輸入'], g.locator('.names .check').all_inner_texts())
     g.click('.names >> text=山徑系列'); g.click('.sheet .primary'); g.wait_for_selector('.sheet', state='detached')
