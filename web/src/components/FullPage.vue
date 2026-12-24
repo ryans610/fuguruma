@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { size } from '../layout'
+import LoadingBar from './LoadingBar.vue'
 
 /** 手機上是全頁，較寬時從側邊滑出。dock：最寬時固定在右欄，不擋住清單。dismissable：點旁邊就關閉，只用在不會弄丟資料的地方 */
 const props = defineProps<{ title: string; dock?: boolean; left?: boolean; dismissable?: boolean }>()
@@ -34,6 +35,7 @@ const release = (e: MouseEvent) => { if (props.dismissable && !docked.value && p
 
 <template>
   <dialog ref="dialog" class="page" :class="{ docked, left }" :aria-label="title" @cancel.self.prevent="emit('close')" @pointerdown="pressed = outside($event)" @click="release">
+    <LoadingBar v-if="!docked" /><!-- 對話框會蓋住 App 的那一條 -->
     <div class="body">
       <header class="bar"><button @click="emit('close')">{{ size === 'narrow' ? '返回' : '關閉' }}</button><h1>{{ title }}</h1></header>
       <slot />

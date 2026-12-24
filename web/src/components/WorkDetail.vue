@@ -47,7 +47,7 @@ function remove(e: EditionDetail) {
 <template>
   <FullPage title="詳細資料" dock dismissable @close="emit('close')">
     <p v-if="error" role="alert">{{ error }}</p>
-    <p v-if="!work && !error" class="empty">載入中…</p>
+    <p v-if="!work && !error" class="empty loading">載入中…</p>
     <template v-if="work">
       <img v-if="cover" class="cover" :src="cover" alt="" />
       <div class="segment three" role="radiogroup" aria-label="閱讀狀態">

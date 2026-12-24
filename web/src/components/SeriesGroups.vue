@@ -87,6 +87,7 @@ const save = (e: Edit) => api.editSeries(editing.value!.id, { ...e, parentId: pa
         <button class="quiet" :aria-label="`編輯 ${label(s)}`" @click="edit(s)">編輯</button>
       </li>
     </ul>
+    <p v-if="!loaded && !error" class="empty loading">載入中…</p>
     <p v-if="loaded && !usable.length" class="empty">還沒有任何系列。</p>
   </section>
   <form v-if="picked.size" class="sheet" @submit.prevent="mode === 'merge' ? merge() : group()">
@@ -98,7 +99,7 @@ const save = (e: Edit) => api.editSeries(editing.value!.id, { ...e, parentId: pa
     <NamePicker v-model="goal" :label="mode === 'merge' ? `這 ${picked.size} 個系列合併後的名稱` : `這 ${picked.size} 個系列的主系列`" :options="choices" :suggestions="[...new Set(all.map((s) => s.name))]" />
     <div class="row actions">
       <button v-if="mode === 'main'" type="button" :disabled="busy" @click="group(true)">移出主系列</button>
-      <button class="primary grow" :disabled="busy">{{ mode === 'merge' ? '合併系列' : '設定主系列' }}</button>
+      <button class="primary grow" :disabled="busy" :aria-busy="busy">{{ mode === 'merge' ? '合併系列' : '設定主系列' }}</button>
     </div>
   </form>
   <DockHint v-else-if="!editing"><p>勾選系列來設定主系列或合併，或點一個系列來編輯。</p></DockHint>

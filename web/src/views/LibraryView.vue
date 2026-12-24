@@ -64,6 +64,15 @@ watch(f, () => {
   }, 250)
 })
 onBeforeUnmount(() => clearTimeout(timer))   // 離開後不能再改網址
+
+// 手機捲到最下面就接著載入。每次載入完重新觀察，清單還不夠長時才會再載入。失敗時停下來，留著按鈕重試
+const moreButton = ref<HTMLElement>()
+const bottom = new IntersectionObserver((seen) => { if (seen.at(-1)!.isIntersecting && !busy.value) load(true) }, { rootMargin: '0px 0px 400px' })
+watch([moreButton, busy, size], () => {
+  bottom.disconnect()
+  if (moreButton.value && !busy.value && !error.value && size.value === 'narrow') bottom.observe(moreButton.value)
+}, { flush: 'post' })
+onBeforeUnmount(() => bottom.disconnect())
 // 上一頁、下一頁或點「藏書」時，搜尋文字跟著網址走
 watch(() => text(route.query.q), (q) => { if (q !== synced) f.q = synced = q })
 watch(bySeries, () => { error.value = '' })
@@ -133,7 +142,7 @@ function search(q: string) {
       <SearchBox v-model="seriesQ" label="搜尋系列" placeholder="系列名稱" />
       <SeriesBrowser v-if="size === 'wide'" v-model:linking="linking" :series="seriesShown" :all="options.series" :searching="!!seriesQ.trim()" :revision="revision" @changed="changed" @error="error = $event" />
       <SeriesShelf v-else v-model:linking="linking" :series="seriesShown" :all="options.series" :revision="revision" @changed="changed" @error="error = $event" />
-      <p v-if="!optionsLoaded && !error" class="empty">載入中…</p>
+      <p v-if="!optionsLoaded && !error" class="empty loading">載入中…</p>
       <p v-else-if="optionsLoaded && !seriesShown.length" class="empty">{{ seriesQ ? '沒有符合的系列。' : '還沒有任何系列。' }}</p>
     </template>
     <template v-else>
@@ -153,12 +162,12 @@ function search(q: string) {
       </section>
 
       <WorkShelf v-model:linking="linking" :works="works" @changed="changed" @error="error = $event" />
-      <p v-if="busy && !works.length" class="empty">載入中…</p>
+      <p v-if="busy && !works.length" class="empty loading">載入中…</p>
       <p v-else-if="!works.length && !error" class="empty">
         <template v-if="f.q || f.status || active()">沒有符合的書。</template>
         <template v-else>還沒有書。<RouterLink to="/scan">掃第一本</RouterLink>，或<RouterLink to="/import">匯入讀墨書櫃</RouterLink>。</template>
       </p>
-      <button v-if="works.length < total" class="more" :disabled="busy" @click="load(true)">再載入一些</button>
+      <button v-if="works.length < total" ref="moreButton" class="more" :disabled="busy" :aria-busy="busy" @click="load(true)">{{ busy ? '載入中…' : '再載入一些' }}</button>
     </template>
     <div v-if="linking" class="sheet row">
       <span class="grow">選出和「{{ linking.title }}」同一本的書，也可以先搜尋。</span>

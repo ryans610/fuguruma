@@ -163,6 +163,47 @@ def test_update(browser):
     ctx.close()
 
 
+def test_loading(browser):
+    """進度條、轉圈圈、手機捲到底自動載入"""
+    many = [work(f'm{i}', f'第 {i} 本', '筆名甲', None, None, 'unread', 'ebook', [edition(f'mb{i}', f'第 {i} 本', 'ebook', 'Readmoo 讀墨', '青空文化')]) for i in range(130)]
+    held, asked, state = [], [], dict(hold=True, fail=False)
+
+    def slow(route):
+        if '/api/books?' not in route.request.url: return api(route)
+        if state['hold']: return held.append(route)
+        give(route)
+
+    def give(route):
+        q = dict(x.split('=') for x in route.request.url.split('?')[1].split('&')); start = int(q['offset']); asked.append(start)
+        if state['fail']: return route.fulfill(status=503, body='')
+        route.fulfill(json=dict(total=len(many), items=many[start:start + int(q['limit'])]))
+
+    def release():
+        state['hold'] = False
+        while held: give(held.pop())
+
+    ctx = browser.new_context(viewport=dict(width=390, height=844), service_workers='block')
+    ctx.route('**/api/**', slow); ctx.set_default_timeout(8000)
+    g = ctx.new_page(); rows = g.locator('.shelf > li'); bar = g.locator('.loadbar')
+    count = lambda n: g.wait_for_function('n => document.querySelectorAll(".shelf > li").length === n', arg=n)
+    end = lambda: g.evaluate('scrollTo(0, document.documentElement.scrollHeight)')
+    g.goto(URL); g.wait_for_selector('main .loading'); g.wait_for_timeout(400); g.screenshot(path=str(SHOTS / '31-載入中.png'))
+    ok('載入：請求還沒完成時有進度條和轉圈圈', bar.is_visible() and g.evaluate("getComputedStyle(document.querySelector('.loading'), '::before').animationName") == 'spin')
+    release(); count(50); g.wait_for_timeout(500); ok('載入：完成後都收起來，沒捲動就不會多載入', bar.count() == 0 and g.locator('.loading').count() == 0 and asked == [0], asked)
+    state['hold'] = True; end(); g.wait_for_selector('.more[aria-busy=true]'); g.wait_for_timeout(300); g.screenshot(path=str(SHOTS / '32-自動載入更多.png'))
+    ok('手機：捲到底自動載入，載入中只送一次', len(held) == 1 and bar.is_visible(), len(held))
+    release(); count(100); g.wait_for_timeout(500); ok('手機：一次只多載入一頁', asked == [0, 50], asked)
+    state['fail'] = True; end(); g.wait_for_selector('[role=alert]'); g.wait_for_timeout(500); ok('手機：載入失敗就停下來，留著按鈕', asked == [0, 50, 100] and g.locator('.more').inner_text() == '再載入一些', asked)
+    state['fail'] = False; g.click('.more'); count(130); ok('手機：按了再試一次，全部載入後沒有按鈕', g.locator('.more').count() == 0)
+
+    g.click('.book >> nth=0'); state['hold'] = True; ctx.route('**/api/works/**', lambda r: held.append(r)); g.click('.detail >> text=詳細資料'); g.wait_for_selector('.page .loadbar'); g.wait_for_timeout(400)
+    ok('載入：全頁畫面上也看得到進度條', g.evaluate("(() => { const b = document.querySelector('.page .loadbar').getBoundingClientRect(); return b.top === 0 && b.width === innerWidth })()")); ctx.unroute('**/api/works/**')
+    held.clear(); state['hold'] = False
+
+    g.set_viewport_size(dict(width=820, height=1180)); asked.clear(); g.goto(URL); count(50); end(); g.wait_for_timeout(500); ok('平板：維持按鈕', asked == [0] and rows.count() == 50 and g.locator('.more').count() == 1, asked)
+    ctx.close()
+
+
 def test_wide(browser):
     """iPad 和電腦的版面"""
     ctx = browser.new_context(viewport=dict(width=1280, height=800), service_workers='block')
@@ -430,6 +471,7 @@ if __name__ == '__main__':
         with sync_playwright() as p:
             browser = p.chromium.launch(args=['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', f'--use-file-for-fake-video-capture={camera}'])
             test_update(browser)
+            test_loading(browser)
             test_wide(browser)
             test_app(browser, test_exporter(browser))
         print('全部通過')

@@ -30,6 +30,7 @@ const mode = ref<'same' | 'group'>('same')
 const groupGoal = ref('')
 const error = ref('')
 const busy = ref(false)
+const loaded = ref(false)
 const word = computed(() => (tab.value === 'authors' ? { one: '同一人', target: '作者' } : { one: '同一家', target: '出版社' }))
 
 async function load() {
@@ -43,11 +44,12 @@ async function load() {
       const r = await api.publishers()
       names.value = r.names.map((n) => ({ ...n, targetId: n.publisherId })); targets.value = r.targets; groups.value = r.groups
     }
+    loaded.value = true
   } catch (e) { error.value = messageOf(e) }
 }
 const reset = () => { picked.clear(); goal.value = ''; groupGoal.value = '' }
 onMounted(load)
-watch(tab, () => { reset(); mode.value = 'same'; filter.value = ''; names.value = []; load() })
+watch(tab, () => { reset(); mode.value = 'same'; filter.value = ''; names.value = []; loaded.value = false; load() })
 
 const targetName = (id: string | null) => targets.value.find((t) => t.id === id)?.name
 const groupName = (id: string | null) => { const t = targets.value.find((t) => t.id === id); return groups.value.find((g) => g.id === t?.groupId)?.name }
@@ -148,7 +150,8 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
             </label>
           </li>
         </ul>
-        <p v-if="!names.length && !error" class="empty">加入藏書後，名稱會出現在這裡。</p>
+        <p v-if="!loaded && !error" class="empty loading">載入中…</p>
+        <p v-if="loaded && !names.length" class="empty">加入藏書後，名稱會出現在這裡。</p>
       </section>
 
       <form v-if="picked.size" class="sheet" @submit.prevent="mode === 'group' ? group() : link()">
@@ -161,7 +164,7 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
         <NamePicker v-else key="same" v-model="goal" :label="`這 ${picked.size} 個名稱是${word.one}，代表名稱`" :options="choices" :suggestions="targets.map((t) => t.name)" />
         <div class="row actions">
           <button type="button" :disabled="busy" @click="mode === 'group' ? group(true) : link(true)">{{ mode === 'group' ? '移出集團' : '取消對應' }}</button>
-          <button class="primary grow" :disabled="busy">設為{{ mode === 'group' ? '同一集團' : word.one }}</button>
+          <button class="primary grow" :disabled="busy" :aria-busy="busy">設為{{ mode === 'group' ? '同一集團' : word.one }}</button>
         </div>
       </form>
 

@@ -49,7 +49,7 @@ function pick(id: string) {
     <section v-if="current">
       <h2>{{ current.s.name }}<span class="sub">{{ current.s.count }} 本</span></h2>
       <WorkShelf v-model:linking="linking" :works="works" @changed="emit('changed')" @error="emit('error', $event)" />
-      <p v-if="busy && !works.length" class="hint">載入中…</p>
+      <p v-if="busy && !works.length" class="hint loading">載入中…</p>
     </section>
   </div>
 </template>

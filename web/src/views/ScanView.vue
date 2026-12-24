@@ -45,7 +45,7 @@ function saved(title: string, _work: string, found: Suggestion[]) {
     <div>
       <Scanner v-if="camera" @found="find" />
       <p class="status" aria-live="polite">
-        <template v-if="looking">查詢 {{ looking }}…</template>
+        <span v-if="looking" class="loading">查詢 {{ looking }}…</span>
         <template v-else-if="current">確認後儲存，就能{{ camera ? '掃' : '加' }}下一本。</template>
         <template v-else-if="added.length">已加入「{{ added[0] }}」，這次共 {{ added.length }} 本。</template>
         <template v-else-if="camera">把書背面的條碼放進框內。</template>

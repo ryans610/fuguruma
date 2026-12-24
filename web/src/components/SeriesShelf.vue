@@ -40,7 +40,7 @@ watch(() => props.revision, load)
       </button>
       <template v-if="open === s.id">
         <SeriesShelf v-if="children(s).length" v-model:linking="linking" :series="children(s)" :all="all" :revision="revision" @changed="emit('changed')" @error="emit('error', $event)" />
-        <p v-else-if="busy && !works.length" class="hint">載入中…</p>
+        <p v-else-if="busy && !works.length" class="hint loading">載入中…</p>
         <WorkShelf v-else v-model:linking="linking" :works="works" @changed="emit('changed')" @error="emit('error', $event)" />
       </template>
     </li>

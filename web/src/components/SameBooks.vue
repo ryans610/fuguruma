@@ -17,6 +17,7 @@ async function link(s: Suggestion) {
 <template>
   <p class="hint">書名和作者相近的版本會列在這裡。連在一起後共用閱讀狀態，之後也能在藏書頁拆開。</p>
   <p v-if="error" role="alert">{{ error }}</p>
+  <p v-if="!list && !error" class="empty loading">載入中…</p>
   <p v-if="list && !list.length" class="empty">目前沒有找到相近的版本。藏書頁點開一本書，也可以自己連。</p>
   <ul v-if="list?.length" class="plain pairs">
     <li v-for="s in list" :key="s.workA + s.workB">

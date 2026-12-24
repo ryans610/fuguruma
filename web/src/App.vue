@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError, messageOf } from './api'
 import AppLogo from './components/AppLogo.vue'
 import FullPage from './components/FullPage.vue'
+import LoadingBar from './components/LoadingBar.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import Wordmark from './components/Wordmark.vue'
 import { desk, size } from './layout'
@@ -51,11 +52,12 @@ onMounted(() => addEventListener('keydown', slash))
 </script>
 
 <template>
+  <LoadingBar />
   <button v-if="outdated" class="primary update" @click="reload">有新版本，點這裡更新</button>
   <main v-if="state !== 'in'" class="gate">
     <AppLogo />
     <h1><Wordmark /></h1>
-    <p v-if="state === 'loading'">正在喚醒伺服器，第一次可能要等幾秒…</p>
+    <p v-if="state === 'loading'" class="loading">正在喚醒伺服器，第一次可能要等幾秒…</p>
     <template v-else-if="state === 'error'">
       <p role="alert">{{ error }}</p>
       <button class="primary" @click="load">再試一次</button>

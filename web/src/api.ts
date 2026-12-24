@@ -1,3 +1,5 @@
+import { track } from './loading'
+
 export type Kind = 'paper' | 'ebook'
 export interface Credit { name: string; role: string }
 export interface BookInfo { title: string; authors: Credit[]; publisher: string; pubDate: string; coverUrl: string | null; source: string }
@@ -35,7 +37,7 @@ export interface BookInput {
   pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status
 }
 export interface Named { id: string; name: string }
-/** count 包含底下各層，own 只算直接屬於這個系列的。aliases 是合併進來的舊名稱 */
+/** count 包含底下各層。aliases 是合併進來的舊名稱 */
 export interface SeriesRow extends Named { parentId: string | null; isMain: boolean; count: number; aliases: string[] }
 export interface AuthorNameRow extends Named { personId: string | null; isOverride: boolean }
 export interface PublisherNameRow extends Named { publisherId: string | null; isOverride: boolean }
@@ -43,7 +45,9 @@ export interface PublisherRow extends Named { groupId: string | null }
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message) } }
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+const call = <T>(method: string, path: string, body?: unknown) => track(send<T>(method, path, body))
+
+async function send<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
     res = await fetch('/api' + path, {

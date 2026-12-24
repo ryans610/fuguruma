@@ -90,6 +90,8 @@ The layout follows the window width, not the device, so iPad split view and smal
 - The cover grid is optional and remembered on the device. Books without a cover, or whose cover fails to load, show the title on a plain cover.
 - Shortcuts: `/` search, arrow keys change the open book, `Esc` closes the right column.
 - Settings is a panel so that the library stays visible while changing the theme.
+- Every API call goes through `track` (`loading.ts`), which shows one bar at the top of the screen. Calls that finish within 0.15 seconds show nothing.
+- On phones the library loads the next 50 books when scrolled near the end. A failed load stops there and leaves the button for retrying. Wider layouts keep the button.
 - Buttons keep their touch size at every width, because an iPad in landscape gets the widest layout.
 - Rejected: a top navigation bar (uses up height), filters in a left column (too cramped next to the details column), and a centered details window (covers the list).
 - Not done: a table with sortable columns and editing several books at once. Both need API changes.

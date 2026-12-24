@@ -30,6 +30,7 @@ function remove() { if (confirm(`刪除標籤「${editing.value}」？書不會�
 <template>
   <p class="hint">在書的詳細資料裡加標籤。這裡可以改名或刪除，改成已經有的名稱就會合併。</p>
   <p v-if="error && !editing" role="alert">{{ error }}</p>
+  <p v-if="!list && !error" class="empty loading">載入中…</p>
   <p v-if="list && !list.length" class="empty">還沒有任何標籤。</p>
   <ul v-if="list?.length" class="plain entries">
     <li v-for="t in list" :key="t.name"><button :aria-current="editing === t.name ? 'true' : undefined" @click="edit(t)"><strong>{{ t.name }}</strong><span class="sub">{{ t.count }} 本</span></button></li>
@@ -41,7 +42,7 @@ function remove() { if (confirm(`刪除標籤「${editing.value}」？書不會�
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="row actions">
         <button type="button" class="danger" :disabled="busy" @click="remove">刪除標籤</button>
-        <button class="primary grow" :disabled="busy">儲存</button>
+        <button class="primary grow" :disabled="busy" :aria-busy="busy">儲存</button>
       </div>
     </form>
   </FullPage>

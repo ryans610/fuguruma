@@ -47,7 +47,7 @@ async function save() {
     <p v-if="error" role="alert">{{ error }}</p>
     <div class="row actions">
       <button type="button" @click="emit('cancel')">取消</button>
-      <button class="primary grow" :disabled="busy">{{ busy ? '儲存中…' : '儲存' }}</button>
+      <button class="primary grow" :disabled="busy" :aria-busy="busy">{{ busy ? '儲存中…' : '儲存' }}</button>
     </div>
   </form>
 </template>

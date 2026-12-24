@@ -63,7 +63,7 @@ async function save() {
     <p v-if="info" class="source">資料來源：{{ info.source }}</p>
     <div class="row actions">
       <button type="button" @click="emit('cancel')">略過</button>
-      <button class="primary grow" :disabled="busy">{{ busy ? '儲存中…' : ownedTitle ? '加入這個版本' : '加入藏書' }}</button>
+      <button class="primary grow" :disabled="busy" :aria-busy="busy">{{ busy ? '儲存中…' : ownedTitle ? '加入這個版本' : '加入藏書' }}</button>
     </div>
   </form>
 </template>

@@ -62,7 +62,7 @@ async function run() {
         <p><strong>{{ chosen.length }} 本</strong></p>
         <p class="sub">{{ (['finished', 'reading', 'unread'] as const).map((s) => `${statusLabel[s]} ${count(s)}`).join('、') }}</p>
         <label v-if="magazineCount" class="check"><input v-model="magazines" type="checkbox" />也匯入 {{ magazineCount }} 本雜誌</label>
-        <button class="primary" :disabled="busy || !chosen.length" @click="run">{{ busy ? '匯入中…' : `匯入 ${chosen.length} 本` }}</button>
+        <button class="primary" :disabled="busy || !chosen.length" :aria-busy="busy" @click="run">{{ busy ? '匯入中…' : `匯入 ${chosen.length} 本` }}</button>
       </section>
       <section v-if="result" class="card" aria-live="polite">
         <p><strong>匯入完成</strong></p>
