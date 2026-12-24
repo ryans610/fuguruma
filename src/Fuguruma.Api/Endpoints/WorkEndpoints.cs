@@ -29,13 +29,17 @@ public sealed class ImportResult
     public int Unchanged { get; set; }
 }
 
-/// <summary>閱讀狀態、同一本書的版本連結、外部書櫃匯入。主要邏輯在 db/003 的 SQL 函式。</summary>
+/// <summary>閱讀狀態、同一本書的版本連結、外部書櫃匯入。主要邏輯在 db/ 的 SQL 函式。</summary>
 public static class WorkEndpoints
 {
     private const int MaxImport = 5000;
 
     public static void MapWorks(this RouteGroupBuilder api)
     {
+        api.MapGet("/works/{id:guid}", async (Guid id, AppDb db, CancellationToken ct) =>
+            (await db.Database.SqlQuery<string>($"select d as \"Value\" from work_detail({id}) d where d is not null").ToListAsync(ct)) is [var json]
+                ? Results.Text(json, "application/json") : Results.NotFound());
+
         api.MapPut("/works/{id:guid}/status", async (Guid id, StatusInput r, AppDb db, CancellationToken ct) =>
         {
             if (r.Status is not ("unread" or "reading" or "finished")) return Results.Problem("閱讀狀態不正確", statusCode: 400);

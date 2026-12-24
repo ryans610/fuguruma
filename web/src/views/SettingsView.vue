@@ -5,7 +5,7 @@ import AppLogo from '../components/AppLogo.vue'
 import LibrarySeal from '../components/LibrarySeal.vue'
 import PageHeader from '../components/PageHeader.vue'
 import Wordmark from '../components/Wordmark.vue'
-import { setTheme, theme, themes } from '../theme'
+import { scheme, schemes, setScheme, setTheme, theme, themes } from '../theme'
 
 const error = ref('')
 async function logout() {
@@ -26,7 +26,10 @@ async function logout() {
           <span class="chips" aria-hidden="true"><i v-for="n in 5" :key="n" :style="{ background: `var(--spine-${n})` }" /></span>
         </label>
       </div>
-      <p class="hint">只影響這台裝置。深色或淺色跟著手機設定，主畫面的圖示固定是朱印。</p>
+      <div class="segment three" role="radiogroup" aria-label="深淺">
+        <label v-for="(label, s) in schemes" :key="s"><input type="radio" name="scheme" :checked="scheme === s" @change="setScheme(s)" />{{ label }}</label>
+      </div>
+      <p class="hint">只影響這台裝置。主畫面的圖示固定是朱印。</p>
     </section>
     <section>
       <h2>資料</h2>

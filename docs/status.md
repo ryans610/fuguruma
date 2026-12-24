@@ -11,13 +11,14 @@ Last updated: 2026-12-24. Update this file whenever something is finished or ver
 | Every API endpoint, EF Core queries, isolation between two users, connection reuse | `tests/Fuguruma.Api.Tests`, real Postgres 17 and 18, connected as `fuguruma_app`, run on both Windows and Linux. The tests fail when RLS, `TenantInterceptor` or the administrator check is deliberately removed |
 | Google sign-in allowlist, account binding, staying signed in after a restart | Same as above, **with fake Google responses** |
 | API image | Run locally with 0.25 vCPU and 512 MB, ready in about 2 seconds. NCL lookup, adding a book and listing books all work when signed in |
-| Database schema, alias and group search, user isolation, linking and splitting editions, import | Real Postgres 16, 17 and 18, `db/tests/` |
+| Database schema, alias, group and nested series search, user isolation, linking and splitting editions, import | Real Postgres 16, 17 and 18, `db/tests/` |
 | Upgrading a database with existing data to 003 | Real Postgres 16, with an owner that is not a superuser |
+| Running the previous API version on a database with 004 | Its own integration tests with 004 added. So 004 can be applied before deploying |
 | NCL import tool | Unit tests, **with handmade CSV files** |
-| Frontend: scanning, adding, series view, status, editions, aliases, publisher groups, import, themes, 320px layout | `web/tests/smoke.py`, **with a simulated camera and fake API** |
+| Frontend: scanning, adding, nested series view, book details, status, editions, aliases, publisher groups and series groups with editing, import, themes, light and dark setting, 320px layout | `web/tests/smoke.py`, **with a simulated camera and fake API** |
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
 | Backup: export, encrypt, decrypt, restore | Rehearsed locally, never uploaded to Google Drive |
-| Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked |
+| Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. 004 applied on 2026-12-24 with all row counts unchanged. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked |
 | Production site: Cloudflare Worker, Azure Container Apps, Neon | Set up by hand on 2026-12-24. The API answers through the Worker, signed-out requests get 401, and the administrator signed in with a real Google account. Container Apps pulled the public GHCR image without signing in. The owner also imported a real Readmoo library there. **Scanning and ISBN lookup have not been tried there yet** |
 | `deploy.yml` | Full run on GitHub, 2026-12-24: tests, images, Azure sign-in through OIDC, and the new revision starts |
 | `/api` proxy in `web/worker.ts` | Run locally with `wrangler dev` in front of the real API: JSON, POST, the sign-in redirect, the callback as a page navigation, and the home page for other paths |
@@ -74,7 +75,7 @@ Still open: check Readmoo's terms of service for restrictions.
 
 ## Features not built yet
 
-- Editing books already in the library (for now, delete and add again)
+- Editing books already in the library, including moving a book to another series (for now, delete and add again)
 - CSV import and export
 - Covers in the library list (`cover_url` is stored; the list shows a colored spine instead)
 - NBINet, SMRT, Wikidata, NDL
@@ -85,7 +86,7 @@ Still open: check Readmoo's terms of service for restrictions.
 ## Known issues and limits
 
 - **After removing a user, their existing sign-in still works.** The cookie lasts up to 60 days and is extended by use, and `app_user` is not checked again. Their books are deleted with the account and they cannot see anyone else's, but they can still look up ISBNs and see the shared author and publisher lists. Changing administrator status also takes effect only after signing in again. Suggested fix: check periodically in `OnValidatePrincipal`.
-- **Regular users cannot change a shared alias mapping to "no mapping".** They can only point it at someone else. Clearing a personal setting returns to the shared default.
+- **"取消對應" returns a regular user to the shared default.** To leave a shared mapping, they open the person or publisher and remove the name there.
 - **Scanning an ISBN that already exists only adds a copy.** Changes to the title, series or status in the form are not saved.
 - **Names in `person` and `publisher` have no unique constraint**, so two people with the same name can be created.
 - **`db/*.sql` is not applied to the production database automatically.** Run it by hand before deploying.

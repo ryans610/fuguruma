@@ -9,8 +9,10 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>FUGURUMA 積ん読文車</title>
     <script>
-      // 在畫面出現前套用上次選的主題
-      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.palette = t } catch {}
+      // 在畫面出現前套用上次選的主題和深淺，避免閃一下。規則和 theme.ts 相同
+      let scheme
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.palette = t; scheme = localStorage.getItem('scheme') } catch {}
+      document.documentElement.dataset.scheme = scheme === 'dark' || (scheme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'
     </script>
   </head>
   <body>

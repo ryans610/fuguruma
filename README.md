@@ -35,7 +35,7 @@ cd web && npm ci && npm run build
 
 ### 2. Neon
 
-Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sql`, `db/002_app_role.sql` (replace the password in it first, and do not commit that change) and `db/003_reading_and_editions.sql`, in that order. Then add yourself to the allowlist:
+Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sql`, `db/002_app_role.sql` (replace the password in it first, and do not commit that change), `db/003_reading_and_editions.sql` and `db/004_series_tree.sql`, in that order. Then add yourself to the allowlist:
 
 ```sql
 insert into app_user (email, is_admin) values ('<your Gmail, lowercase>', true);
@@ -162,7 +162,7 @@ Readmoo has no public export feature. The app's "匯入讀墨" (import Readmoo) 
 
 ## Themes and assets
 
-- There are five Japanese themes: 朱印 (default), 桜鼠, 利休, 柿渋 and 浅葱. Users switch on the settings page, and each device remembers its own choice. Light or dark mode follows the system.
+- There are five Japanese themes: 朱印 (default), 桜鼠, 利休, 柿渋 and 浅葱. Users switch on the settings page, and each device remembers its own choice. Light or dark mode follows the system unless the user picks one there.
 - Colors are defined in `design/scripts/themes.py`. Running `build_assets.py` generates `web/src/palettes.css`. A new theme must also be registered in `web/src/theme.ts`.
 - The home screen icon is always 朱印, because iOS does not update an icon once it is on the home screen.
 - The logo, library seal, spare motifs, wordmark and exploration material are in [design/](design/README.md).

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { api, groupLabel, messageOf, statusLabel, type Edition, type Status, type WorkRow } from '../api'
 import { spine } from '../theme'
 
@@ -8,6 +9,8 @@ defineProps<{ works: WorkRow[] }>()
 const linking = defineModel<WorkRow | null>('linking', { required: true })
 const emit = defineEmits<{ changed: []; error: [message: string] }>()
 const open = ref('')
+const route = useRoute()
+const router = useRouter()
 
 const place = (w: WorkRow) => [w.series && [w.series, w.seriesNo].filter((x) => x !== null).join(' '), w.editions[0]?.publisherCanonical ?? w.editions[0]?.publisher].filter(Boolean).join('・')
 const kinds = (w: WorkRow) => (w.kinds ?? '').split(',').map((k) => (k === 'ebook' ? '電子' : k === 'paper' ? '紙本' : '')).filter(Boolean).join('・')
@@ -27,9 +30,7 @@ function tap(w: WorkRow) {
   open.value = from.workId
   act(() => api.linkWorks([from.workId, w.workId]))
 }
-function remove(e: Edition) {
-  if (confirm(`刪除「${e.title}」這個版本？這個動作無法復原。`)) act(() => api.deleteBook(e.id))
-}
+const detail = (w: WorkRow) => router.push({ query: { ...route.query, book: w.workId } })
 </script>
 
 <template>
@@ -51,13 +52,13 @@ function remove(e: Edition) {
             <strong v-if="w.editions.length > 1">{{ e.title }}</strong>
             <span>{{ copyText(e) }}</span>
             <span class="sub">{{ [e.publisher, e.groupName && groupLabel(e.groupName), e.pubDate, e.isbn && `ISBN ${e.isbn}`].filter(Boolean).join('・') }}</span>
-            <span class="row">
-              <button v-if="w.editions.length > 1" class="quiet" @click="act(() => api.splitBook(e.id))">拆開</button>
-              <button class="quiet danger" @click="remove(e)">刪除</button>
-            </span>
+            <button v-if="w.editions.length > 1" class="quiet" @click="act(() => api.splitBook(e.id))">拆開</button>
           </li>
         </ul>
-        <button @click="linking = w">和另一個版本連在一起</button>
+        <div class="row wrap">
+          <button @click="detail(w)">詳細資料</button>
+          <button @click="linking = w">和另一個版本連在一起</button>
+        </div>
       </div>
     </li>
   </ul>

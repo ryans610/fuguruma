@@ -1,0 +1,90 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue'
+import { api, messageOf, type Edit, type SeriesRow } from '../api'
+import GroupEditor from './GroupEditor.vue'
+import NamePicker from './NamePicker.vue'
+import SearchBox from './SearchBox.vue'
+
+const all = ref<SeriesRow[]>([])
+const loaded = ref(false)
+const picked = reactive(new Set<string>())
+const filter = ref('')
+const goal = ref('')
+const error = ref('')
+const busy = ref(false)
+const editing = ref<SeriesRow | null>(null)
+const parent = ref('')
+
+async function load() {
+  try { all.value = await api.series(); loaded.value = true } catch (e) { error.value = messageOf(e) }
+}
+onMounted(load)
+
+const byId = computed(() => new Map(all.value.map((s) => [s.id, s])))
+const childrenOf = (id: string) => all.value.filter((s) => s.parentId === id)
+const upper = (s: SeriesRow) => (s.parentId ? byId.value.get(s.parentId)?.name : undefined)
+const below = (id: string): SeriesRow[] => childrenOf(id).flatMap((s) => [s, ...below(s.id)])
+/** 有上下層關係的系列，照層次攤平 */
+const tree = computed(() => {
+  const walk = (s: SeriesRow, depth: number): { s: SeriesRow; depth: number }[] => [{ s, depth }, ...childrenOf(s.id).flatMap((c) => walk(c, depth + 1))]
+  return all.value.filter((s) => !s.parentId && childrenOf(s.id).length).flatMap((s) => walk(s, 0))
+})
+const usable = computed(() => all.value.filter((s) => s.count))
+const shown = computed(() => { const q = filter.value.trim().toLowerCase(); return usable.value.filter((s) => !q || s.name.toLowerCase().includes(q) || upper(s)?.toLowerCase().includes(q)) })
+const choices = computed(() => { const p = [...picked].map((id) => byId.value.get(id)!); return [...new Set([...p.map(upper), ...p.map((s) => s.name)])].filter((x) => x !== undefined) })
+
+function reset() { picked.clear(); goal.value = '' }
+function toggle(s: SeriesRow) {
+  if (!picked.delete(s.id)) { picked.add(s.id); if (picked.size === 1) goal.value = upper(s) ?? s.name }
+  if (!picked.size) reset()
+}
+async function group(clear = false) {
+  busy.value = true
+  error.value = ''
+  try { await api.groupSeries([...picked], clear ? null : goal.value.trim()); reset(); await load() } catch (e) { error.value = messageOf(e) } finally { busy.value = false }
+}
+function edit(s: SeriesRow) { parent.value = s.parentId ?? ''; editing.value = s }
+const members = computed(() => (editing.value ? childrenOf(editing.value.id) : []))
+/** 不能選自己和底下的當上層，也不能把自己的上層加進來，否則會繞成一圈 */
+const parents = computed(() => { const s = editing.value; if (!s) return []; const no = new Set([s.id, ...below(s.id).map((x) => x.id)]); return all.value.filter((x) => !no.has(x.id)) })
+const candidates = computed(() => {
+  const no = new Set([editing.value?.id, ...members.value.map((m) => m.id)])
+  for (let at = parent.value; at && !no.has(at); at = byId.value.get(at)?.parentId ?? '') no.add(at)
+  return usable.value.filter((x) => !no.has(x.id)).map((x) => ({ ...x, sub: upper(x) && `目前在「${upper(x)}」底下` }))
+})
+const save = (e: Edit) => api.editSeries(editing.value!.id, { ...e, parentId: parent.value || null })
+</script>
+
+<template>
+  <p class="hint">勾選相關的系列，再選一個當主系列，其他的會放在它底下。主系列也可以再放進另一個主系列。</p>
+  <p v-if="error" role="alert">{{ error }}</p>
+  <section v-if="tree.length">
+    <h2>主系列</h2>
+    <ul class="plain entries">
+      <li v-for="{ s, depth } in tree" :key="s.id" :style="{ paddingInlineStart: `${Math.min(depth, 6) * 1.25}rem` }">
+        <button @click="edit(s)"><strong v-if="!depth">{{ s.name }}</strong><span v-else>{{ s.name }}</span><span class="sub">{{ s.count }} 本</span></button>
+      </li>
+    </ul>
+  </section>
+  <section>
+    <h2>所有系列</h2>
+    <SearchBox v-model="filter" label="找系列" />
+    <ul class="plain checks">
+      <li v-for="s in shown" :key="s.id">
+        <label><input type="checkbox" :checked="picked.has(s.id)" @change="toggle(s)" /><span>{{ s.name }}</span><span v-if="upper(s)" class="sub">→ {{ upper(s) }}</span></label>
+      </li>
+    </ul>
+    <p v-if="loaded && !usable.length" class="empty">還沒有任何系列。</p>
+  </section>
+  <form v-if="picked.size" class="sheet" @submit.prevent="group()">
+    <NamePicker v-model="goal" :label="`這 ${picked.size} 個系列的主系列`" :options="choices" :suggestions="all.map((s) => s.name)" />
+    <div class="row actions">
+      <button type="button" :disabled="busy" @click="group(true)">移出主系列</button>
+      <button class="primary grow" :disabled="busy">設定主系列</button>
+    </div>
+  </form>
+  <GroupEditor v-if="editing" title="編輯系列" :name="editing.name" name-label="系列名稱" :members="members" member-label="底下的系列" :candidates="candidates" :save="save"
+    @close="editing = null" @saved="editing = null; load()">
+    <label>上層系列<select v-model="parent"><option value="">沒有</option><option v-for="p in parents" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
+  </GroupEditor>
+</template>

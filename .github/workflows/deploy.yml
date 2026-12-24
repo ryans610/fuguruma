@@ -32,7 +32,7 @@ jobs:
         working-directory: tools/ncl
       - name: 資料庫結構、搜尋與隔離測試
         env: { PGHOST: localhost, PGUSER: postgres, PGPASSWORD: test }
-        run: psql -v ON_ERROR_STOP=1 -q -f db/001_init.sql -f db/002_app_role.sql -f db/003_reading_and_editions.sql -f db/tests/rls_and_search.sql
+        run: psql -v ON_ERROR_STOP=1 -q -f db/001_init.sql -f db/002_app_role.sql -f db/003_reading_and_editions.sql -f db/004_series_tree.sql -f db/tests/rls_and_search.sql
       - name: API 整合測試   # 要放在上一步之後，兩邊都會建立 fuguruma_app 角色
         run: dotnet run --project tests/Fuguruma.Api.Tests
 

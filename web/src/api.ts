@@ -12,6 +12,15 @@ export interface WorkRow {
   workId: string; status: Status; finishedOn: string | null; title: string; authors: string | null; series: string | null; seriesNo: number | null
   coverUrl: string | null; kinds: string | null; editions: Edition[]
 }
+export interface EditionDetail extends Edition {
+  coverUrl: string | null; note: string; seriesNo: number | null
+  /** 從最上層排到最下層 */
+  series: string[]
+  authors: (Credit & { canonical: string | null })[]
+}
+export interface WorkDetail { workId: string; status: Status; finishedOn: string | null; editions: EditionDetail[] }
+/** 修改現有的一組：只送有變動的成員 */
+export interface Edit { name: string; add: string[]; remove: string[] }
 export interface Suggestion { workA: string; titleA: string; infoA: string; workB: string; titleB: string; infoB: string }
 export interface ImportItem { externalId: string; title: string; type: string; status: Status; authors: Credit[] }
 export interface ImportResult { added: number; attached: number; updated: number; unchanged: number }
@@ -20,7 +29,8 @@ export interface BookInput {
   pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status
 }
 export interface Named { id: string; name: string }
-export interface SeriesRow extends Named { count: number }
+/** count 包含底下各層，own 只算直接屬於這個系列的 */
+export interface SeriesRow extends Named { parentId: string | null; count: number; own: number }
 export interface AuthorNameRow extends Named { personId: string | null; isOverride: boolean }
 export interface PublisherNameRow extends Named { publisherId: string | null; isOverride: boolean }
 export interface PublisherRow extends Named { groupId: string | null }
@@ -48,11 +58,12 @@ export const api = {
   me: () => call<{ name: string; isAdmin: boolean }>('GET', '/me'),
   logout: () => call<void>('POST', '/auth/logout'),
   lookup: (isbn: string) => call<Lookup>('GET', `/lookup/${isbn}`),
-  books: (p: Record<string, string | number | undefined>) => {
+  books: (p: Record<string, string | number | boolean | undefined>) => {
     const q = new URLSearchParams()
     for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== '') q.set(k, String(v))
     return call<{ total: number; items: WorkRow[] }>('GET', `/books?${q}`)
   },
+  work: (id: string) => call<WorkDetail>('GET', `/works/${id}`),
   addBook: (b: BookInput) => call<{ id: string; workId: string; isNew: boolean; similar: Suggestion[] }>('POST', '/books', b),
   deleteBook: (id: string) => call<void>('DELETE', `/books/${id}`),
   setStatus: (workId: string, status: Status) => call<void>('PUT', `/works/${workId}/status`, { status }),
@@ -61,11 +72,16 @@ export const api = {
   suggestions: () => call<Suggestion[]>('GET', '/works/suggestions'),
   importReadmoo: (items: ImportItem[]) => call<ImportResult>('POST', '/import/readmoo', { items }),
   series: () => call<SeriesRow[]>('GET', '/series'),
+  groupSeries: (ids: string[], mainName: string | null) => call<void>('POST', '/series/group', { ids, mainName }),
+  editSeries: (id: string, e: Edit & { parentId: string | null }) => call<void>('PUT', `/series/${id}`, e),
   authors: () => call<{ names: AuthorNameRow[]; targets: Named[] }>('GET', '/authors'),
   linkAuthors: (nameIds: string[], targetId: string | null, newName: string | null) => call<void>('POST', '/authors/link', { nameIds, targetId, newName }),
+  editAuthor: (id: string, e: Edit) => call<void>('PUT', `/authors/${id}`, e),
   publishers: () => call<{ names: PublisherNameRow[]; targets: PublisherRow[]; groups: Named[] }>('GET', '/publishers'),
   linkPublishers: (nameIds: string[], targetId: string | null, newName: string | null) => call<void>('POST', '/publishers/link', { nameIds, targetId, newName }),
   groupPublishers: (nameIds: string[], groupName: string | null) => call<void>('POST', '/publishers/group', { nameIds, groupName }),
+  editPublisher: (id: string, e: Edit) => call<void>('PUT', `/publishers/${id}`, e),
+  editGroup: (id: string, e: Edit) => call<void>('PUT', `/publishers/groups/${id}`, e),
 }
 
 export const groupLabel = (name: string) => (name.endsWith('集團') ? name : `${name}集團`)

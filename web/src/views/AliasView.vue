@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, reactive, ref, watch, type Ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, groupLabel, messageOf, type Named } from '../api'
+import { api, groupLabel, messageOf, type Edit, type Named } from '../api'
+import GroupEditor from '../components/GroupEditor.vue'
+import NamePicker from '../components/NamePicker.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SameBooks from '../components/SameBooks.vue'
+import SearchBox from '../components/SearchBox.vue'
+import SeriesGroups from '../components/SeriesGroups.vue'
 
 interface Row extends Named { targetId: string | null; isOverride: boolean }
 const isAdmin = inject<Ref<boolean>>('isAdmin')!
-const tab = ref<'authors' | 'publishers' | 'works'>(useRoute().query.tab === 'works' ? 'works' : 'authors')
+const tab = ref<'authors' | 'publishers' | 'series' | 'works'>(useRoute().query.tab === 'works' ? 'works' : 'authors')
 const names = ref<Row[]>([])
 const targets = ref<(Named & { groupId?: string | null })[]>([])
 const groups = ref<Named[]>([])
@@ -22,7 +26,7 @@ const word = computed(() => (tab.value === 'authors' ? { one: '同一人', targe
 
 async function load() {
   error.value = ''
-  if (tab.value === 'works') return
+  if (tab.value === 'works' || tab.value === 'series') return
   try {
     if (tab.value === 'authors') {
       const r = await api.authors()
@@ -41,9 +45,28 @@ const targetName = (id: string | null) => targets.value.find((t) => t.id === id)
 const groupName = (id: string | null) => { const t = targets.value.find((t) => t.id === id); return groups.value.find((g) => g.id === t?.groupId)?.name }
 const shown = computed(() => { const q = filter.value.trim().toLowerCase(); return names.value.filter((n) => !q || n.name.toLowerCase().includes(q) || targetName(n.targetId)?.toLowerCase().includes(q) || groupName(n.targetId)?.toLowerCase().includes(q)) })
 const linked = computed(() => targets.value.map((t) => ({ ...t, names: names.value.filter((n) => n.targetId === t.id) })).filter((t) => t.names.length))
-// 設集團時會替名稱建立同名的出版社，那種不算「同一家」的整理結果
-const merged = computed(() => linked.value.filter((t) => tab.value === 'authors' || t.names.some((n) => n.name !== t.name)))
+// 只有自己一個、名稱又相同的，不算整理結果（例如設集團時替名稱建立的同名出版社）
+const merged = computed(() => linked.value.filter((t) => t.names.some((n) => n.name !== t.name)))
 const grouped = computed(() => groups.value.map((g) => ({ ...g, members: linked.value.filter((t) => t.groupId === g.id) })).filter((g) => g.members.length))
+
+const choices = computed(() => { const p = names.value.filter((n) => picked.has(n.id)); return [...new Set([...p.map((n) => targetName(n.targetId)), ...p.map((n) => n.name)])].filter((x) => x !== undefined) })
+
+// 編輯已經設定好的一組。集團的成員是出版社，但 API 用書上的名稱指定
+const editing = ref<{ id: string; name: string; group: boolean } | null>(null)
+const members = computed(() => { const e = editing.value; return !e ? [] : e.group ? linked.value.filter((t) => t.groupId === e.id) : names.value.filter((n) => n.targetId === e.id) })
+const candidates = computed(() => {
+  const e = editing.value
+  if (!e) return []
+  return names.value.filter((n) => (e.group ? targets.value.find((t) => t.id === n.targetId)?.groupId : n.targetId) !== e.id).map((n) => {
+    const now = e.group ? groupName(n.targetId) : targetName(n.targetId)
+    return { id: n.id, name: n.name, sub: now && now !== n.name ? `目前是「${now}」` : undefined }
+  })
+})
+function save(e: Edit) {
+  const { id, group } = editing.value!
+  if (!group) return (tab.value === 'authors' ? api.editAuthor : api.editPublisher)(id, e)
+  return api.editGroup(id, { ...e, remove: names.value.filter((n) => n.targetId && e.remove.includes(n.targetId)).map((n) => n.id) })
+}
 
 function toggle(n: Row) {
   if (picked.has(n.id)) picked.delete(n.id)
@@ -67,39 +90,45 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
 <template>
   <main :class="{ picking: picked.size }">
     <PageHeader title="整理" />
-    <div class="segment three" role="radiogroup" aria-label="類型">
+    <div class="segment four" role="radiogroup" aria-label="類型">
       <label><input v-model="tab" type="radio" value="authors" />作者</label>
       <label><input v-model="tab" type="radio" value="publishers" />出版社</label>
+      <label><input v-model="tab" type="radio" value="series" />系列</label>
       <label><input v-model="tab" type="radio" value="works" />版本</label>
     </div>
     <SameBooks v-if="tab === 'works'" />
+    <SeriesGroups v-else-if="tab === 'series'" />
     <template v-else>
       <p class="hint">勾選其實是{{ word.one }}的名稱，再指定一個代表名稱。{{ tab === 'publishers' && isAdmin ? '同一個集團的出版社也在這裡一起勾選。' : '' }}{{ isAdmin ? '你的設定會套用到所有人。' : '你的設定只影響自己。' }}</p>
       <p v-if="error" role="alert">{{ error }}</p>
 
       <section v-if="grouped.length">
         <h2>集團</h2>
-        <ul class="plain">
+        <ul class="plain entries">
           <li v-for="g in grouped" :key="g.id">
-            <strong>{{ groupLabel(g.name) }}</strong>
-            <span class="sub">{{ g.members.map((t) => t.name).join('、') }}</span>
+            <component :is="isAdmin ? 'button' : 'div'" @click="isAdmin && (editing = { id: g.id, name: g.name, group: true })">
+              <strong>{{ groupLabel(g.name) }}</strong>
+              <span class="sub">{{ g.members.map((t) => t.name).join('、') }}</span>
+            </component>
           </li>
         </ul>
       </section>
 
       <section v-if="merged.length">
         <h2>{{ word.one }}</h2>
-        <ul class="plain">
+        <ul class="plain entries">
           <li v-for="t in merged" :key="t.id">
-            <strong>{{ t.name }}</strong>
-            <span class="sub">{{ t.names.map((n) => n.name).join('、') }}</span>
+            <button @click="editing = { id: t.id, name: t.name, group: false }">
+              <strong>{{ t.name }}</strong>
+              <span class="sub">{{ t.names.map((n) => n.name).join('、') }}</span>
+            </button>
           </li>
         </ul>
       </section>
 
       <section>
         <h2>書上出現的名稱</h2>
-        <input v-model="filter" type="search" placeholder="找名稱" aria-label="找名稱" />
+        <SearchBox v-model="filter" label="找名稱" />
         <ul class="plain checks">
           <li v-for="n in shown" :key="n.id">
             <label><input type="checkbox" :checked="picked.has(n.id)" @change="toggle(n)" />
@@ -118,17 +147,17 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
           <label><input v-model="mode" type="radio" value="same" />同一家</label>
           <label><input v-model="mode" type="radio" value="group" />同一集團</label>
         </div>
-        <template v-if="mode === 'group'">
-          <label>這 {{ picked.size }} 個名稱屬於集團：<input v-model="groupGoal" list="groups" pattern=".*\S.*" placeholder="集團名稱" required /></label>
-          <datalist id="groups"><option v-for="g in groups" :key="g.id" :value="g.name" /></datalist>
-        </template>
-        <label v-else>這 {{ picked.size }} 個名稱是{{ word.one }}，代表名稱：<input v-model="goal" list="targets" required /></label>
-        <datalist id="targets"><option v-for="t in targets" :key="t.id" :value="t.name" /></datalist>
+        <NamePicker v-if="mode === 'group'" key="group" v-model="groupGoal" :label="`這 ${picked.size} 個名稱屬於集團`" :options="grouped.map((g) => g.name)" :suggestions="groups.map((g) => g.name)" />
+        <NamePicker v-else key="same" v-model="goal" :label="`這 ${picked.size} 個名稱是${word.one}，代表名稱`" :options="choices" :suggestions="targets.map((t) => t.name)" />
         <div class="row actions">
           <button type="button" :disabled="busy" @click="mode === 'group' ? group(true) : link(true)">{{ mode === 'group' ? '移出集團' : '取消對應' }}</button>
           <button class="primary grow" :disabled="busy">設為{{ mode === 'group' ? '同一集團' : word.one }}</button>
         </div>
       </form>
+
+      <GroupEditor v-if="editing" :key="editing.id" :title="editing.group ? '編輯集團' : `編輯${word.one}`" :name="editing.name" :name-label="editing.group ? '集團名稱' : '代表名稱'"
+        :options="editing.group ? undefined : targets.map((t) => t.name)" :members="members" :member-label="editing.group ? '出版社' : '名稱'" :candidates="candidates" :save="save"
+        @close="editing = null" @saved="editing = null; load()" />
     </template>
   </main>
 </template>

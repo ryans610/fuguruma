@@ -38,19 +38,16 @@ public static class BookEndpoints
             return Results.Ok(new { isbn = n.ToString(), owned, ownedKinds, info = await lookup.FindAsync(n, ct) });
         });
 
-        api.MapGet("/books", async (string? q, Guid? person, Guid? publisher, Guid? group, Guid? series, string? kind, string? status, int? limit, int? offset, AppDb db, CancellationToken ct) =>
+        api.MapGet("/books", async (string? q, Guid? person, Guid? publisher, Guid? group, Guid? series, bool? direct, string? kind, string? status, int? limit, int? offset, AppDb db, CancellationToken ct) =>
         {
             var rows = await db.Database.SqlQuery<BookRow>(
-                $"""select * from search_books({q ?? ""}::text, {person}::uuid, {publisher}::uuid, {group}::uuid, {series}::uuid, {kind}::text, {status}::text, {limit ?? 50}, {offset ?? 0})""").ToListAsync(ct);
+                $"""select * from search_books({q ?? ""}::text, {person}::uuid, {publisher}::uuid, {group}::uuid, {series}::uuid, {kind}::text, {status}::text, {limit ?? 50}, {offset ?? 0}, {direct ?? false})""").ToListAsync(ct);
             return Results.Ok(new
             {
                 total = rows.Count > 0 ? rows[0].Total : 0,
                 items = rows.Select(r => new { r.WorkId, r.Status, r.FinishedOn, r.Title, r.Authors, r.Series, r.SeriesNo, r.CoverUrl, r.Kinds, editions = JsonSerializer.Deserialize<JsonElement>(r.Editions) }),
             });
         });
-
-        api.MapGet("/series", async (AppDb db, CancellationToken ct) => Results.Ok(await db.Series.OrderBy(s => s.Name)
-            .Select(s => new { s.Id, s.Name, Count = db.Books.Where(b => b.SeriesId == s.Id).Select(b => b.WorkId).Distinct().Count() }).ToListAsync(ct)));
 
         api.MapPost("/books", async (BookInput r, AppDb db, CancellationToken ct) =>
         {

@@ -1,4 +1,4 @@
--- 用法：在空的測試資料庫，以擁有者執行 001、002、003 之後再執行本檔。任何一項不符就中止。
+-- 用法：在空的測試資料庫，以擁有者依序執行所有 db/*.sql 之後再執行本檔。任何一項不符就中止。
 \set ON_ERROR_STOP on
 begin;
 insert into app_user (id, email, is_admin) values
@@ -81,12 +81,35 @@ select pg_temp.eq('建議：不同筆名、有無副標都認得', (select count
 select pg_temp.eq('只看某個作品', (select count(*) from suggest_links(pg_temp.w('河（上）'))), 0::bigint);
 insert into copy (owner_id, book_id, kind) select owner_id, id, 'paper' from book where title = '第一集';
 
+-- ── 系列的上下層 ──
+insert into series (id, owner_id, name) values ('60000000-0000-0000-0000-000000000002', current_user_id(), '大宇宙'), ('60000000-0000-0000-0000-000000000003', current_user_id(), '星海外傳');
+update series set parent_id = '60000000-0000-0000-0000-000000000002' where name = '星海系列';
+update series set parent_id = '60000000-0000-0000-0000-000000000001' where name = '星海外傳';
+insert into book (owner_id, title, series_id) values (current_user_id(), '外傳一', '60000000-0000-0000-0000-000000000003');
+select pg_temp.eq('篩最上層，找到底下兩層的書', pg_temp.n('', ser => '60000000-0000-0000-0000-000000000002'), 3::bigint);
+select pg_temp.eq('只找直接屬於的', (select count(*) from search_books('', null, null, null, '60000000-0000-0000-0000-000000000001', null, null, 9, 0, true)), 2::bigint);
+select pg_temp.eq('搜最上層的名稱', pg_temp.n('大宇宙'), 3::bigint);
+select pg_temp.eq('本數包含底下各層', (select "Count" || '/' || "Own" from list_series() where "Name" = '星海系列'), '3/2'::text);
+select pg_temp.eq('詳細資料列出各層系列', (select work_detail(pg_temp.w('外傳一'))::jsonb #> '{editions,0,series}'), '["大宇宙", "星海系列", "星海外傳"]'::jsonb);
+update series set parent_id = '60000000-0000-0000-0000-000000000003' where name = '大宇宙';
+select pg_temp.eq('就算繞成一圈也查得完', pg_temp.n('大宇宙'), 3::bigint);
+select pg_temp.eq('繞成一圈時詳細資料也查得完', work_detail(pg_temp.w('外傳一')) is not null, true);
+update series set parent_id = null where name = '大宇宙';
+
+select pg_temp.w('外傳一') as a_work \gset
+
 -- 換成 B
 select set_config('app.user_id', '00000000-0000-0000-0000-00000000000b', true);
 select pg_temp.eq('B 看不到 A 的書', pg_temp.n(''), 0::bigint);
 select pg_temp.eq('B 看不到 A 的作品', (select count(*) from work), 0::bigint);
 select pg_temp.eq('B 不能動 A 的作品', link_works(array(select id from work)), null::uuid);
 select pg_temp.eq('B 看不到 A 的系列', (select count(*) from series), 0::bigint);
+select pg_temp.eq('B 看不到 A 的詳細資料', work_detail(:'a_work'), null::text);
+do $$ begin
+  insert into series (owner_id, name, parent_id) values (current_user_id(), 'B 的系列', '60000000-0000-0000-0000-000000000001');
+  set constraints all immediate;
+  raise exception 'B 竟然能掛到 A 的系列底下';
+exception when foreign_key_violation then null; end $$;
 do $$ begin
   insert into book (owner_id, title) values ('00000000-0000-0000-0000-00000000000a', '冒名');
   raise exception 'B 竟然能寫入 A 的書';
@@ -117,6 +140,7 @@ delete from book where title = '第二集';
 delete from series where name = '星海系列';
 set constraints all immediate;
 select pg_temp.eq('版本一起刪除', (select count(*) from copy where kind = 'paper'), 1::bigint);
+select pg_temp.eq('刪掉上層，底下的系列還在', (select count(*) from series where name = '星海外傳' and parent_id is null), 1::bigint);
 select pg_temp.eq('書還在、系列清空', (select count(*) from book where title = '第一集' and series_id is null), 1::bigint);
 select pg_temp.eq('沒有孤兒作品', (select count(*) from work w where not exists (select 1 from book b where b.work_id = w.id)), 0::bigint);
 rollback;

@@ -63,6 +63,8 @@ public sealed class Series : IOwned
     public Guid Id { get; set; } = Guid.CreateVersion7();
     public Guid OwnerId { get; set; }
     public required string Name { get; set; }
+    /// <summary>上層系列，可以有很多層。</summary>
+    public Guid? ParentId { get; set; }
 }
 
 /// <summary>同一本書的不同版本共用一個 Work，閱讀狀態記在這裡。</summary>

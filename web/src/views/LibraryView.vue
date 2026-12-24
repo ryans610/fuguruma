@@ -1,17 +1,21 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, messageOf, statusLabel, type Named, type SeriesRow, type WorkRow } from '../api'
 import PageHeader from '../components/PageHeader.vue'
+import SearchBox from '../components/SearchBox.vue'
 import SeriesShelf from '../components/SeriesShelf.vue'
+import WorkDetail from '../components/WorkDetail.vue'
 import WorkShelf from '../components/WorkShelf.vue'
 
 const route = useRoute()
 const router = useRouter()
 const bySeries = computed(() => route.query.view === 'series')
 const seriesQ = ref('')
+const revision = ref(0)
+const text = (v: unknown) => (typeof v === 'string' ? v : '')
 
-const f = reactive({ q: '', status: '', person: '', publisher: '', group: '', series: '', kind: '' })
+const f = reactive({ q: text(route.query.q), status: '', person: '', publisher: '', group: '', series: '', kind: '' })
 const options = reactive({ person: [] as Named[], publisher: [] as Named[], group: [] as Named[], series: [] as SeriesRow[] })
 const optionsLoaded = ref(false)
 const works = ref<WorkRow[]>([])
@@ -22,15 +26,23 @@ const showFilters = ref(false)
 const linking = ref<WorkRow | null>(null)
 let run = 0
 
-async function load(more = false) {
+/** more：接著載入下一頁。keep：資料有變動時重新載入，本數維持和畫面上一樣多，捲動位置才不會跑掉 */
+async function load(more = false, keep = false) {
   const mine = ++run
   busy.value = true
   error.value = ''
   try {
-    const r = await api.books({ ...f, offset: more ? works.value.length : 0, limit: 50 })
-    if (mine !== run) return   // 使用者又改了條件，丟掉舊結果
-    works.value = more ? [...works.value, ...r.items] : r.items
-    total.value = more ? r.total || total.value : r.total
+    const want = keep ? Math.max(50, works.value.length) : 50
+    const all: WorkRow[] = more ? [...works.value] : []
+    const goal = all.length + want
+    for (;;) {   // API 一次最多給 200 本
+      const r = await api.books({ ...f, offset: all.length, limit: Math.min(200, goal - all.length) })
+      if (mine !== run) return   // 使用者又改了條件，丟掉舊結果
+      all.push(...r.items)
+      total.value = r.items.length ? r.total : all.length
+      if (!r.items.length || all.length >= Math.min(goal, r.total)) break
+    }
+    works.value = all
   } catch (e) { if (mine === run) error.value = messageOf(e) } finally { if (mine === run) busy.value = false }
 }
 async function loadOptions() {
@@ -39,15 +51,41 @@ async function loadOptions() {
   optionsLoaded.value = true
 }
 let timer = 0
-watch(f, () => { clearTimeout(timer); timer = window.setTimeout(() => load(), 250) })
-watch(bySeries, (on) => { error.value = ''; if (!on) load() })   // 在系列裡改過的狀態要反映回來
+let synced = f.q   // 已經寫進網址的搜尋文字
+watch(f, () => {
+  clearTimeout(timer)
+  timer = window.setTimeout(() => {
+    if (f.q !== synced) { synced = f.q; router.replace({ query: { ...route.query, q: f.q || undefined } }) }
+    load()
+  }, 250)
+})
+onBeforeUnmount(() => clearTimeout(timer))   // 離開後不能再改網址
+// 上一頁、下一頁或點「藏書」時，搜尋文字跟著網址走
+watch(() => text(route.query.q), (q) => { if (q !== synced) f.q = synced = q })
+watch(bySeries, () => { error.value = '' })
+const view = (series: boolean) => router.replace({ query: { ...route.query, view: series ? 'series' : undefined } })
 onMounted(() => { load(); loadOptions().catch((e) => { if (bySeries.value) error.value = messageOf(e) }) })
-const seriesShown = computed(() => { const q = seriesQ.value.trim().toLowerCase(); return options.series.filter((s) => s.name.toLowerCase().includes(q)) })
+// 平常只列最上層，搜尋時每一層都找
+const seriesShown = computed(() => { const q = seriesQ.value.trim().toLowerCase(); return options.series.filter((s) => (q ? s.name.toLowerCase().includes(q) : !s.parentId)) })
 
 const filterLabels = { person: '作者', publisher: '出版社', group: '集團', series: '系列' } as const
 const active = () => [f.person, f.publisher, f.group, f.series, f.kind].filter(Boolean).length
 const clear = () => Object.assign(f, { person: '', publisher: '', group: '', series: '', kind: '' })
-function changed() { load(); loadOptions().catch(() => {}) }
+function changed() { revision.value++; load(false, true); loadOptions().catch(() => {}) }
+
+// 詳細資料蓋在藏書上面，返回時清單還在原來的位置
+const detail = computed(() => text(route.query.book))
+function closeDetail() {
+  if (router.options.history.state.back) router.back()
+  else router.replace({ query: { ...route.query, book: undefined } })
+}
+function search(q: string) {
+  clear()
+  f.status = ''
+  f.q = synced = q
+  router.push({ path: '/', query: { q } })
+  scrollTo(0, 0)
+}
 </script>
 
 <template>
@@ -57,19 +95,19 @@ function changed() { load(); loadOptions().catch(() => {}) }
       <span v-else-if="!bySeries && (!busy || works.length)">{{ total }} 本</span>
     </PageHeader>
     <div class="segment" role="radiogroup" aria-label="檢視方式">
-      <label><input type="radio" name="view" :checked="!bySeries" @change="router.replace('/')" />書</label>
-      <label><input type="radio" name="view" :checked="bySeries" @change="router.replace('/?view=series')" />系列</label>
+      <label><input type="radio" name="view" :checked="!bySeries" @change="view(false)" />書</label>
+      <label><input type="radio" name="view" :checked="bySeries" @change="view(true)" />系列</label>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="bySeries">
-      <input v-model="seriesQ" type="search" placeholder="系列名稱" aria-label="搜尋系列" />
-      <SeriesShelf v-model:linking="linking" :series="seriesShown" @changed="changed" @error="error = $event" />
+      <SearchBox v-model="seriesQ" label="搜尋系列" placeholder="系列名稱" />
+      <SeriesShelf v-model:linking="linking" :series="seriesShown" :all="options.series" :revision="revision" @changed="changed" @error="error = $event" />
       <p v-if="!optionsLoaded && !error" class="empty">載入中…</p>
       <p v-else-if="optionsLoaded && !seriesShown.length" class="empty">{{ seriesQ ? '沒有符合的系列。' : '還沒有任何系列。' }}</p>
     </template>
     <template v-else>
       <div class="row">
-        <input v-model="f.q" class="grow" type="search" placeholder="書名、任何筆名、出版社、系列" aria-label="搜尋" />
+        <SearchBox v-model="f.q" class="grow" label="搜尋" placeholder="書名、任何筆名、出版社、系列" />
         <button :aria-expanded="showFilters" @click="showFilters = !showFilters">篩選{{ active() ? `（${active()}）` : '' }}</button>
       </div>
       <div class="tabs" role="radiogroup" aria-label="閱讀狀態">
@@ -95,5 +133,6 @@ function changed() { load(); loadOptions().catch(() => {}) }
       <span class="grow">選出和「{{ linking.title }}」同一本的書，也可以先搜尋。</span>
       <button @click="linking = null">取消</button>
     </div>
+    <WorkDetail v-if="detail" :id="detail" :key="detail" @close="closeDetail" @changed="changed" @search="search" />
   </main>
 </template>

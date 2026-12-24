@@ -69,6 +69,7 @@ app.MapPost("/api/auth/logout", async (HttpContext c) => { await c.SignOutAsync(
 var api = app.MapGroup("/api").RequireAuthorization();
 api.MapGet("/me", (ICurrentUser me) => Results.Ok(new { me.Name, me.IsAdmin }));
 api.MapBooks();
+api.MapSeries();
 api.MapWorks();
 api.MapAliases();
 

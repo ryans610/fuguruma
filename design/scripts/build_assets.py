@@ -38,11 +38,12 @@ def css():
     v = lambda t: ' '.join(f'--{a}: #{b};' for a, b in t.items())
     out = ('/* 五組日式主題。朱印是預設值，其他由「設定」頁切換（見 theme.ts）。文字對比都達 WCAG AA。\n'
            '   --logo-*：圖示專用色。data-palette 也可以放在任何元素上，只改變那一塊的顏色。\n'
+           '   深淺由 theme.ts 寫在 <html data-scheme>，跟隨手機時也一樣，所以這裡不用 prefers-color-scheme。\n'
            '   由 design/scripts/build_assets.py 產生，要改顏色請改 themes.py。 */\n')
     for k, t in THEMES.items():
         q, g = (':root, ' if k == 'shuin' else '') + f'[data-palette="{k}"]', t['logo']
         out += f'\n/* {t["name"]} {t["kana"]} */\n{q} {{ {v(t["light"])}\n  ' + ' '.join(f'--spine-{i}: #{x};' for i, x in enumerate(t['spines'], 1))
-        out += f'\n  --logo-bg: #{g["ink"]}; --logo-wheel: #{g["pop"]}; --logo-page: #{g["paper"]}; --seal: #{g["deep"]}; }}\n@media (prefers-color-scheme: dark) {{ {q} {{ {v(t["dark"])} }} }}\n'
+        out += f'\n  --logo-bg: #{g["ink"]}; --logo-wheel: #{g["pop"]}; --logo-page: #{g["paper"]}; --seal: #{g["deep"]}; }}\n' + ', '.join(f':root[data-scheme="dark"]{sep}[data-palette="{k}"]' for sep in ('', ' ')) + f' {{ {v(t["dark"])} }}\n'
     (WEB / 'src/palettes.css').write_text(out, encoding='utf-8', newline='\n')
 
 

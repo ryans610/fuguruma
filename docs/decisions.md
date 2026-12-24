@@ -161,7 +161,7 @@ Sources: [Actions billing](https://docs.github.com/en/billing/concepts/product-b
 ```
 book ─ book_author ─ author_name ─ person
   ├── publisher_name ─ publisher ─ publisher_group
-  ├── series (+ series_no)
+  ├── series (+ series_no) ─ parent series, any depth
   ├── work (reading status)
   └── copy (paper/ebook, platform, location)
 ```
@@ -170,6 +170,9 @@ book ─ book_author ─ author_name ─ person
 - **Groups belong to the publisher, not to the printed name.** Putting an unmapped name in a group first creates a publisher with the same name.
 - **Aliases have one shared default, which each user can override.** Only administrators can change the default. Otherwise one person's mistake would affect everyone.
 - **Two layers: RLS and EF query filters.** If one is missed somewhere, the other still protects the data.
+- **Series form a tree** through `series.parent_id`. A book still belongs to one series. Filtering or searching a series includes everything below it. The API prevents cycles, and the recursive queries also stop if one exists.
+- **Editing an alias sends only the changes, never the full member list.** The lists show only names from the user's own books, so a full list would remove names used only by others.
+- **A regular user can leave a shared mapping** by pointing the name at a person or publisher that stands for itself, because an override cannot be empty.
 - **Reading status belongs to the work.** Finishing the paper book also counts for the ebook. Linking keeps the furthest progress, and after a split each keeps its own.
 - **Editions are not merged automatically**, because similar titles do not mean the same book. Volumes marked （上） and （下） are excluded.
 - **The same ISBN never creates a second book**, only another copy.
@@ -216,7 +219,7 @@ Library seals are traditionally stamped on books in vermilion, which makes this 
 - The five palettes of round one (青瓷, 朱漆, 藍染, 藤萌黃, 山吹墨) were removed from the app. Their colors are kept in `design/archive/palettes/`.
 - Round two moved to a Japanese style: 朱印, 桜鼠, 利休, 柿渋 and 浅葱. 朱印 and 桜鼠 were picked first. In the end 朱印 became the main theme, and the other four became themes to switch to.
 - Colors come from traditional Japanese colors, some adjusted for contrast. All text contrast meets WCAG AA, checked by `build_assets.py`.
-- The theme is stored only on each device, and light or dark mode follows the system. The home screen icon is always 朱印, because iOS does not update an icon once it is on the home screen.
+- The theme and the light or dark setting are stored only on each device. By default light or dark follows the system. `theme.ts` resolves the setting to `data-scheme` on `<html>`, so the CSS has one dark selector and needs no `prefers-color-scheme` or `light-dark()`, which older iPhones lack. The home screen icon is always 朱印, because iOS does not update an icon once it is on the home screen.
 
 ### Logo: J4 half-submerged wheel (片輪車)
 
