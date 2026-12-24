@@ -7,6 +7,8 @@ import SearchBox from '../components/SearchBox.vue'
 import SeriesShelf from '../components/SeriesShelf.vue'
 import WorkDetail from '../components/WorkDetail.vue'
 import WorkShelf from '../components/WorkShelf.vue'
+import LibrarySeal from '../components/LibrarySeal.vue'
+import { size } from '../layout'
 
 const route = useRoute()
 const router = useRouter()
@@ -23,7 +25,7 @@ const total = ref(0)
 const busy = ref(true)
 const error = ref('')
 const showFilters = ref(false)
-const linking = ref<WorkRow | null>(null)
+const linking = ref<Pick<WorkRow, 'workId' | 'title'> | null>(null)
 let run = 0
 
 /** more：接著載入下一頁。keep：資料有變動時重新載入，本數維持和畫面上一樣多，捲動位置才不會跑掉 */
@@ -76,20 +78,23 @@ function changed() { revision.value++; load(false, true); loadOptions().catch(()
 // 詳細資料蓋在藏書上面，返回時清單還在原來的位置
 const detail = computed(() => text(route.query.book))
 function closeDetail() {
-  if (router.options.history.state.back) router.back()
+  // 右欄開著時可能已經改過檢視方式或搜尋，回上一頁會把那些也復原
+  if (size.value !== 'wide' && router.options.history.state.back) router.back()
   else router.replace({ query: { ...route.query, book: undefined } })
 }
+function link(w: { workId: string; title: string }) { linking.value = w; closeDetail() }
 function search(q: string) {
   clear()
   f.status = ''
   f.q = synced = q
-  router.push({ path: '/', query: { q } })
+  router.push({ path: '/', query: { q, book: size.value === 'wide' ? detail.value : undefined } })
   scrollTo(0, 0)
+  document.querySelector('.library')?.scrollTo(0, 0)   // 最寬時是清單自己捲動
 }
 </script>
 
 <template>
-  <main :class="{ linking }">
+  <main class="library" :class="{ linking }">
     <PageHeader title="藏書">
       <span v-if="bySeries && optionsLoaded">{{ seriesShown.length }} 個系列</span>
       <span v-else-if="!bySeries && (!busy || works.length)">{{ total }} 本</span>
@@ -108,17 +113,17 @@ function search(q: string) {
     <template v-else>
       <div class="row">
         <SearchBox v-model="f.q" class="grow" label="搜尋" placeholder="書名、筆名、出版社、系列、標籤" />
-        <button :aria-expanded="showFilters" @click="showFilters = !showFilters">篩選{{ active() ? `（${active()}）` : '' }}</button>
+        <button v-if="size !== 'wide'" :aria-expanded="showFilters" @click="showFilters = !showFilters">篩選{{ active() ? `（${active()}）` : '' }}</button>
       </div>
       <div class="tabs" role="radiogroup" aria-label="閱讀狀態">
         <label v-for="[v, label] in [['', '全部'], ...Object.entries(statusLabel)]" :key="v"><input v-model="f.status" type="radio" class="sr" :value="v" />{{ label }}</label>
       </div>
-      <section v-if="showFilters" class="filters">
+      <section v-if="showFilters || size === 'wide'" class="filters">
         <label v-for="(label, key) in filterLabels" :key="key">{{ label }}
           <select v-model="f[key]"><option value="">全部</option><option v-for="o in options[key]" :key="o.id" :value="o.id">{{ o.name }}</option></select>
         </label>
         <label>版本<select v-model="f.kind"><option value="">全部</option><option value="paper">紙本</option><option value="ebook">電子書</option></select></label>
-        <button class="quiet" @click="clear">清除篩選</button>
+        <button v-if="active()" class="quiet" @click="clear">清除篩選</button>
       </section>
 
       <WorkShelf v-model:linking="linking" :works="works" @changed="changed" @error="error = $event" />
@@ -133,6 +138,7 @@ function search(q: string) {
       <span class="grow">選出和「{{ linking.title }}」同一本的書，也可以先搜尋。</span>
       <button @click="linking = null">取消</button>
     </div>
-    <WorkDetail v-if="detail" :id="detail" :key="detail" @close="closeDetail" @changed="changed" @search="search" />
+    <WorkDetail v-if="detail" :id="detail" :key="detail" @close="closeDetail" @changed="changed" @search="search" @link="link" />
+    <aside v-else-if="size === 'wide'" class="dock"><LibrarySeal /><p>{{ linking ? '點清單上的另一個版本。' : '點一本書，這裡會顯示詳細資料。' }}</p></aside>
   </main>
 </template>

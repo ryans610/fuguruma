@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { onMounted, provide, ref } from 'vue'
+import { onMounted, provide, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError, messageOf } from './api'
 import AppLogo from './components/AppLogo.vue'
+import FullPage from './components/FullPage.vue'
+import SettingsPanel from './components/SettingsPanel.vue'
 import Wordmark from './components/Wordmark.vue'
+import { size } from './layout'
 import { outdated } from './update'
 
 const state = ref<'loading' | 'out' | 'in' | 'error'>('loading')
@@ -23,6 +27,20 @@ async function load() {
 }
 onMounted(load)
 const reload = () => location.reload()
+
+const icons = {
+  library: 'M4 4h4v16H4zM8 4h4v16H8zM13.5 5l3.8-1 3.7 15-3.8 1z', scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 8v8M12 8v8M16 8v8',
+  names: 'M4 6h9M4 12h9M4 18h5M14 17l2.5 2.5L21 14', settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
+}
+// 較寬時設定是側邊面板，換主題時看得到後面的樣子。直接開 /settings 或把手機轉橫也一樣
+const route = useRoute()
+const router = useRouter()
+const settings = ref(false)
+watch([size, () => route.path], async () => {
+  if (size.value === 'narrow' || route.path !== '/settings') return
+  await router.replace('/')
+  settings.value = true
+})
 </script>
 
 <template>
@@ -44,10 +62,13 @@ const reload = () => location.reload()
   <template v-else>
     <RouterView />
     <nav>
-      <RouterLink to="/">藏書</RouterLink>
-      <RouterLink to="/scan" class="scan">掃描</RouterLink>
-      <RouterLink to="/names">整理</RouterLink>
-      <RouterLink to="/settings">設定</RouterLink>
+      <span class="brand"><AppLogo /><strong>FUGURUMA</strong></span>
+      <RouterLink to="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="icons.library" /></svg>藏書</RouterLink>
+      <RouterLink to="/scan"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="icons.scan" /></svg>掃描</RouterLink>
+      <RouterLink to="/names"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="icons.names" /></svg>整理</RouterLink>
+      <RouterLink v-if="size === 'narrow'" to="/settings">設定</RouterLink>
+      <button v-else :aria-expanded="settings" @click="settings = true"><svg viewBox="0 0 24 24" aria-hidden="true"><path :d="icons.settings" /></svg>設定</button>
     </nav>
+    <FullPage v-if="settings" title="設定" left dismissable @close="settings = false"><SettingsPanel @leave="settings = false" /></FullPage>
   </template>
 </template>

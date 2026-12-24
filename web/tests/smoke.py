@@ -163,6 +163,59 @@ def test_update(browser):
     ctx.close()
 
 
+def test_wide(browser):
+    """iPad 和電腦的版面"""
+    ctx = browser.new_context(viewport=dict(width=1280, height=800), service_workers='block')
+    ctx.route('**/api/**', api); ctx.set_default_timeout(8000)
+    g, errors, asked, answer = ctx.new_page(), [], [], [True]
+    g.on('pageerror', lambda e: errors.append(str(e)))
+    g.on('dialog', lambda d: (asked.append(d.message), d.accept() if answer[0] else d.dismiss()))
+    shot = lambda n: (g.wait_for_timeout(300), g.screenshot(path=str(SHOTS / f'{n}.png')))
+    box = lambda s: g.locator(s).first.bounding_box()
+    modal = lambda: g.evaluate("document.querySelector('.page').matches(':modal')")
+    name = '.page .card label:has-text("書名") input'
+
+    g.goto(URL + '/names'); g.click('nav >> text=藏書'); g.wait_for_selector('.shelf > li')
+    ok('寬：導覽列在左側', box('nav')['x'] == 0 and box('nav')['height'] == 800 and box('main')['x'] >= box('nav')['width'])
+    ok('寬：篩選直接列出', g.locator('.filters select').count() == 6 and g.locator('button:has-text("篩選")').count() == 0); shot('20-寬藏書')
+    before = box('.shelf'); g.click('.book >> nth=0'); g.wait_for_selector('.page dl')
+    ok('寬：詳細資料在右欄，清單不動也不展開', box('.page')['x'] >= before['x'] + before['width'] and box('.shelf') == before and g.locator('.detail').count() == 0); shot('21-寬詳細資料')
+    g.click('.book >> nth=2'); g.wait_for_selector('.page h2:has-text("山徑筆記")'); ok('寬：點另一本就換內容', g.locator('.book[aria-current]').count() == 1 and 'book=w3' in g.url)
+    g.go_back(); g.wait_for_selector('.dock'); ok('寬：換過書，按一次上一頁就回到清單', 'book=' not in g.url and g.locator('.shelf > li').count() == 3)
+
+    g.click('.book >> nth=0'); g.click('.page .card >> nth=0 >> text=編輯'); g.wait_for_selector(name)
+    g.click('.book >> nth=2'); g.wait_for_selector('.page h2:has-text("山徑筆記")'); ok('寬：沒改過就直接換書', asked == [], asked or '')
+    g.click('.book >> nth=0'); g.click('.page .card:has-text("書房 A3") >> text=編輯'); g.fill(name, '改到一半'); answer[0] = False
+    g.click('.book >> nth=2'); g.wait_for_timeout(200); ok('寬：改到一半換書會先問，取消就留著', len(asked) == 1 and g.input_value(name) == '改到一半' and 'book=w1' in g.url)
+    g.click('nav >> text=整理'); g.wait_for_timeout(200); ok('寬：換分頁也會先問', len(asked) == 2 and g.input_value(name) == '改到一半')
+    g.set_viewport_size(dict(width=820, height=1180)); g.wait_for_timeout(300); ok('轉成直的：變成側邊面板，改到一半的還在', g.input_value(name) == '改到一半' and modal())
+    g.set_viewport_size(dict(width=1280, height=800)); g.wait_for_timeout(300); ok('轉回橫的：回到右欄，還在', g.input_value(name) == '改到一半' and not modal())
+    answer[0] = True; g.click('.page >> text=關閉'); g.wait_for_selector('.dock'); ok('寬：同意放棄就關閉', len(asked) == 3)
+
+    g.click('.book >> nth=0'); g.click('.page .link >> text=大宇宙'); g.wait_for_timeout(500)
+    ok('寬：點系列帶入搜尋，右欄留著', g.input_value('main > .row input[type=search]') == '大宇宙' and g.locator('.page h2:has-text("星海的盡頭")').count() > 0); g.click('main [aria-label=清除]'); g.wait_for_timeout(400)
+    g.click('main > .segment >> text=系列'); g.click('.page >> text=關閉'); g.wait_for_selector('.dock'); ok('寬：關掉右欄後還在系列', 'view=series' in g.url); g.click('main > .segment label >> nth=0')
+    g.click('.book >> nth=0'); g.click('.page >> text=和另一個版本連在一起'); g.wait_for_selector('.sheet'); shot('24-寬連結版本'); ok('寬：連結版本的提示只占一列，上面的內容沒被壓扁', box('.sheet')['height'] < 90 and box('main > .segment')['height'] > 40, box('.sheet')); g.click('.book >> nth=2'); g.wait_for_selector('.page dl')
+    ok('寬：從右欄連結版本，完成後打開那本', ('POST', '/works/link', dict(workIds=['w1', 'w3'])) in sent and 'book=w1' in g.url); g.click('.page >> text=關閉'); g.wait_for_selector('.dock')
+
+    g.click('nav >> text=設定'); g.wait_for_selector('.page .themes'); g.wait_for_timeout(300); g.click('.page .themes >> text=利休')
+    ok('寬：設定在側邊，換主題時藏書還在後面', g.locator('.shelf > li').count() == 3 and g.evaluate('document.documentElement.dataset.palette') == 'rikyu' and box('.page')['width'] < 500); shot('22-寬設定')
+    g.mouse.click(700, 500); g.wait_for_selector('.page', state='detached'); ok('寬：點旁邊就關閉設定，不會點到後面', 'book=' not in g.url)
+    g.goto(URL + '/settings'); g.wait_for_selector('.page .themes'); ok('寬：直接開設定網址也是側邊面板', g.locator('main.library').count() == 1)
+    g.click('.page >> text=匯入讀墨書櫃'); g.wait_for_selector('.page', state='detached'); ok('寬：從設定到匯入', g.url.endswith('/import'))
+
+    for width, height in ((700, 900), (820, 1180), (932, 430), (1100, 800), (1920, 1080)):
+        g.set_viewport_size(dict(width=width, height=height)); wrong = []
+        for path in ('/?book=w1', '/?view=series', '/scan', '/names', '/import'):
+            g.goto(URL + path); g.wait_for_timeout(250)
+            if g.evaluate('document.documentElement.scrollWidth > innerWidth'): wrong.append(path)
+        ok(f'{width}px 不會橫向捲動', wrong == [], wrong or '')
+    g.set_viewport_size(dict(width=820, height=1180)); g.goto(URL); g.click('.book >> nth=0'); g.wait_for_selector('.page dl'); shot('23-中詳細資料')
+    ok('中：詳細資料從右側滑出', modal() and box('.page')['x'] > 300 and box('.page')['x'] + box('.page')['width'] >= 800, box('.page'))
+    g.mouse.click(200, 700); g.wait_for_selector('.page', state='detached'); ok('中：點旁邊就關閉', 'book=' not in g.url)
+    ok('寬、中：沒有錯誤', errors == [], errors or ''); ctx.close()
+
+
 def test_app(browser, readmoo_file):
     global signed_in
     ctx = browser.new_context(viewport=dict(width=390, height=844), device_scale_factor=2, service_workers='block')
@@ -304,11 +357,11 @@ def test_app(browser, readmoo_file):
     before = g.evaluate("document.querySelector('meta[name=theme-color]').content"); g.emulate_media(color_scheme='dark'); g.wait_for_timeout(200)
     ok('主題：深色模式會換狀態列顏色', before != g.evaluate("document.querySelector('meta[name=theme-color]').content"))
     dark = lambda: g.evaluate("getComputedStyle(document.body).backgroundColor") != 'rgb(247, 242, 244)'
-    ok('深淺：預設跟隨手機', dark() and g.locator('.segment label:has(:checked)').inner_text() == '跟隨手機'); shot('11-設定深色')
+    ok('深淺：預設跟隨系統', dark() and g.locator('.segment label:has(:checked)').inner_text() == '跟隨系統'); shot('11-設定深色')
     g.click('.segment >> text=淺色'); g.reload(); g.wait_for_selector('.themes'); ok('深淺：手機是深色也能固定淺色', not dark())
     g.click('.segment >> text=深色'); g.emulate_media(color_scheme='light'); g.reload(); g.wait_for_selector('.themes'); ok('深淺：手機是淺色也能固定深色', dark())
     g.goto(URL + '/?book=w1'); g.wait_for_selector('.page dl'); shot('12-詳細資料深色')
-    g.goto(URL + '/settings'); g.click('.segment >> text=跟隨手機'); ok('深淺：改回跟隨手機', not dark())
+    g.goto(URL + '/settings'); g.click('.segment >> text=跟隨系統'); ok('深淺：改回跟隨系統', not dark())
 
     g.set_viewport_size(dict(width=320, height=640))
     for path in ('/', '/?view=series', '/scan', '/names', '/import', '/settings'):
@@ -335,6 +388,7 @@ if __name__ == '__main__':
         with sync_playwright() as p:
             browser = p.chromium.launch(args=['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', f'--use-file-for-fake-video-capture={camera}'])
             test_update(browser)
+            test_wide(browser)
             test_app(browser, test_exporter(browser))
         print('全部通過')
     finally:

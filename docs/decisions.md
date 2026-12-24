@@ -73,6 +73,23 @@ Complex logic (search, import, edition linking) lives in Postgres functions. Imp
 - **A new version is announced, not applied silently.** The service worker updates in the background, but an open page keeps running the old code. `update.ts` checks for updates whenever the app returns to the foreground and shows a 有新版本 button. It does not reload by itself, because that would discard a half-filled form.
 - Pinia was planned, but there turned out to be very little shared state, so it was not added.
 
+### Layout: three window widths
+
+The layout follows the window width, not the device, so iPad split view and small desktop windows also work. The limits are in both `layout.ts` and `style.css` and must match.
+
+| Width | Navigation | Book details | Settings |
+|---|---|---|---|
+| Below 700px (phones) | Bottom bar | Full page | Page |
+| 700 to 1099px (iPad portrait) | Icons on the left | Panel sliding in from the right | Panel from the left |
+| 1100px and up (iPad landscape, desktop) | Icons and names on the left | Fixed right column, the list stays usable | Panel from the left |
+
+- `FullPage` is one `<dialog>` for all three. Changing the width only changes how it is shown, so rotating an iPad does not lose a half-edited book.
+- Leaving a book with unsaved edits asks first. The check is a route guard, because switching books, closing, going back and changing tabs all change the URL.
+- Settings is a panel so that the library stays visible while changing the theme.
+- Buttons keep their touch size at every width, because an iPad in landscape gets the widest layout.
+- Rejected: a top navigation bar (uses up height), filters in a left column (too cramped next to the details column), and a centered details window (covers the list).
+- Planned next: side-by-side layouts for 整理, the series view, adding and importing. After that, a cover grid and keyboard shortcuts.
+
 ### Scanning: `barcode-detector`
 
 As of 27.2, iOS Safari still disables the native `BarcodeDetector` by default, so a replacement package based on ZXing WASM is used. The wasm is served from this site and does not depend on a CDN. Only barcodes starting with 978 or 979 with a valid check digit are accepted, so the price barcode next to the ISBN is ignored.

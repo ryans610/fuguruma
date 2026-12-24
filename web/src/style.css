@@ -123,12 +123,13 @@ div.taglist button { border-radius: 1.375rem; padding: .25rem .875rem; white-spa
 
 .update { position: sticky; top: 0; z-index: 5; display: block; width: 100%; border-radius: 0; padding-top: calc(env(safe-area-inset-top) + .5rem); }
 nav { position: fixed; inset: auto 0 0; display: grid; grid-template-columns: repeat(4, 1fr); background: var(--nav); padding-bottom: env(safe-area-inset-bottom); z-index: 5; }
+nav svg, .brand { display: none; }
 nav a { color: var(--navmuted); text-decoration: none; text-align: center; padding: 1rem 0; }
 nav a.router-link-exact-active { color: #fff; font-weight: 600; box-shadow: inset 0 3px var(--mark); }
 .sheet { position: fixed; inset: auto 0 calc(env(safe-area-inset-bottom) + 3.5rem); background: var(--panel); border-top: 1px solid var(--line); padding: 1rem max(1rem, calc((100vw - 38rem) / 2)); display: grid; gap: .75rem; z-index: 4; }
 
 .page { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
-body:has(dialog[open]) { overflow: hidden; }
+body:has(dialog[open]:not(.docked)) { overflow: hidden; }
 .page .body { padding-bottom: calc(env(safe-area-inset-bottom) + 2rem); }
 .page h1 { font-size: 1.375rem; }
 .page form:not(.row) { display: grid; gap: .875rem; }
@@ -159,3 +160,55 @@ dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .7
 .themes + .segment { margin: .75rem 0 .625rem; }
 .about { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1rem; border-top: 1px solid var(--line); padding-top: 1.25rem; }
 .about .wordmark { width: 11rem; } .about .seal { width: 3.5rem; transform: rotate(-3deg); } .about p { grid-column: 1 / -1; }
+
+/* 較寬的版面。窄版的規則都在上面，這裡只寫不同的地方。寬度數字要和 layout.ts 相同 */
+@media (min-width: 700px) {
+  :root { --nav-w: calc(env(safe-area-inset-left) + 5.5rem); --top: 0px; scrollbar-gutter: stable; }
+  #app:has(> nav) { padding: var(--top) 0 0 var(--nav-w); }
+  #app:has(> .update) { --top: calc(env(safe-area-inset-top) + 2.75rem); }
+  .update { position: fixed; inset: 0 0 auto; height: var(--top); padding-block: env(safe-area-inset-top) 0; }
+  main { padding: calc(env(safe-area-inset-top) + 1.5rem) 1.5rem 2rem; }
+
+  nav { inset: var(--top) auto 0 0; width: var(--nav-w); display: flex; flex-direction: column; gap: .25rem; padding: calc(env(safe-area-inset-top) + 1rem) .5rem calc(env(safe-area-inset-bottom) + 1rem) calc(env(safe-area-inset-left) + .5rem); overflow-y: auto; }
+  nav svg:not(.logo) { display: block; width: 1.5rem; height: 1.5rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  nav a, nav button { display: grid; justify-items: center; gap: .25rem; padding: .625rem .25rem; font-size: .875rem; color: var(--navmuted); background: none; border: 0; border-radius: .5rem; }
+  nav a.router-link-exact-active { box-shadow: inset 3px 0 var(--mark); background: rgb(255 255 255 / .08); }
+  nav button { margin-top: auto; }
+  nav :focus-visible { outline-color: #fff; }
+  .brand { display: grid; justify-items: center; margin-bottom: .75rem; }
+  .brand .logo { display: block; width: 2.75rem; }
+  .brand strong { display: none; }
+  main > .bar .logo { display: none; }
+
+  .sheet { inset: auto 0 0 var(--nav-w); padding-inline: max(1.5rem, calc((100vw - var(--nav-w) - var(--dock, 0px) - 38rem) / 2)); padding-bottom: calc(env(safe-area-inset-bottom) + 1rem); }
+  main.linking { padding-bottom: 7rem; }
+  main.picking, main:has(.sheet .names) { padding-bottom: 23rem; }
+
+  .page { position: fixed; inset: 0 0 0 auto; width: 28rem; border-left: 1px solid var(--line); box-shadow: 0 0 2rem rgb(0 0 0 / .25); animation: slide .2s ease-out; --from: 100%; }
+  .page.left { inset: 0 auto 0 var(--nav-w); width: 24rem; border: 0; border-right: 1px solid var(--line); clip-path: inset(0 -3rem 0 0); --from: -100%; }
+  .page::backdrop { background: rgb(0 0 0 / .3); }
+  .page.left::backdrop { background: rgb(0 0 0 / .12); }
+  .page .bar { flex-direction: row-reverse; }
+}
+@keyframes slide { from { translate: var(--from) 0; } }
+@media (prefers-reduced-motion: reduce) { .page { animation: none; } }
+
+@media (min-width: 1100px) {
+  :root { --nav-w: calc(env(safe-area-inset-left) + 12rem); --dock: calc(env(safe-area-inset-right) + clamp(22rem, 30vw, 28rem)); }
+  nav a, nav button { grid-template-columns: auto 1fr; justify-items: start; align-items: center; gap: .75rem; padding: .625rem .875rem; font-size: 1rem; text-align: left; }
+  .brand { grid-template-columns: auto 1fr; align-items: center; gap: .75rem; padding: 0 .5rem; margin-bottom: 1rem; }
+  .brand strong { display: block; color: #fff; letter-spacing: .06em; font-family: "Hiragino Mincho ProN", "Noto Serif CJK TC", "Songti TC", serif; }
+
+  /* 藏書：清單自己捲動，右欄固定放詳細資料 */
+  main.library { max-width: none; height: calc(100dvh - var(--top)); overflow-y: auto; grid-auto-rows: max-content; margin: 0 var(--dock) 0 0; padding-inline: max(1.5rem, calc((100% - var(--dock) - 60rem) / 2)); }
+  :root:has(main.library) { scrollbar-gutter: auto; }
+  .library .filters { grid-template-columns: repeat(3, 1fr); }
+  .library .sheet { right: var(--dock); }
+  .page.docked, .dock { position: fixed; inset: var(--top) 0 0 auto; width: var(--dock); height: auto; border-left: 1px solid var(--line); box-shadow: none; animation: none; z-index: 3; }
+  .dock { display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 2rem; text-align: center; color: var(--muted); background: var(--bg); }
+  .dock .seal { width: 6rem; opacity: .35; }
+  .page .body { padding-right: calc(env(safe-area-inset-right) + 1rem); }
+  .book[aria-current] { background: var(--notice); }
+  .book[aria-current] .state.finished { background: var(--panel); }
+}
+@media (min-width: 1400px) { .library .filters { grid-template-columns: repeat(6, 1fr); } }

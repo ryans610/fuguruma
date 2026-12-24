@@ -10,6 +10,8 @@ const f = ref({
   title: e.title, authors: e.authors.map(({ name, role }) => ({ name, role })), publisher: e.publisher ?? '', series: e.series.at(-1) ?? '',
   seriesNo: (e.seriesNo ?? '') as string | number, isbn: e.isbn ?? '', pubDate: e.pubDate, note: e.note, copies: e.copies.map((c) => ({ ...c })),
 })
+const original = JSON.stringify(f.value)
+defineExpose({ changed: () => JSON.stringify(f.value) !== original })
 const busy = ref(false)
 const error = ref('')
 

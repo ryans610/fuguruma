@@ -9,7 +9,7 @@ export const themes = [
 ] as const
 export type ThemeId = (typeof themes)[number]['id']
 
-export const schemes = { light: '淺色', dark: '深色', auto: '跟隨手機' } as const
+export const schemes = { light: '淺色', dark: '深色', auto: '跟隨系統' } as const
 export type Scheme = keyof typeof schemes
 
 // index.html 的行內程式也讀這兩個名稱，在畫面出現前先套用，避免閃一下

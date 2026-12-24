@@ -2,7 +2,7 @@
 
 A book catalogue for one person and a few family members and friends. Books are added by scanning ISBNs on an iPhone. Supports author aliases, publisher aliases and groups, nested series, tags, editions of the same book, reading status and Readmoo (讀墨) import.
 
-Development happens on Windows and the target device is an iPhone. The repo is public. See [README.md](README.md#license) for what the license covers.
+Development happens on Windows and the main target device is an iPhone. The layout also supports iPad and desktop. The repo is public. See [README.md](README.md#license) for what the license covers.
 
 ## Current state
 

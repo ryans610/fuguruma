@@ -6,7 +6,7 @@ import WorkShelf from './WorkShelf.vue'
 
 /** series 是這一層要列出的，all 用來找下一層，main 是這一層的主系列。revision 改變時重新載入展開的書 */
 const props = defineProps<{ series: SeriesRow[]; all: SeriesRow[]; revision: number; main?: SeriesRow }>()
-const linking = defineModel<WorkRow | null>('linking', { required: true })
+const linking = defineModel<Pick<WorkRow, 'workId' | 'title'> | null>('linking', { required: true })
 const emit = defineEmits<{ changed: []; error: [message: string] }>()
 const open = ref('')
 const works = ref<WorkRow[]>([])

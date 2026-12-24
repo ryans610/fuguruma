@@ -1,16 +1,33 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { size } from '../layout'
 
-defineProps<{ title: string }>()
+/** 手機上是全頁，較寬時從側邊滑出。dock：最寬時固定在右欄，不擋住清單。dismissable：點旁邊就關閉，只用在不會弄丟資料的地方 */
+const props = defineProps<{ title: string; dock?: boolean; left?: boolean; dismissable?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement>()
-onMounted(() => dialog.value!.showModal())
+const docked = computed(() => !!props.dock && size.value === 'wide')
+
+/** 轉向或改視窗大小時只換顯示方式，不重建內容，編輯到一半的資料才會留著 */
+function show() {
+  const d = dialog.value!
+  if (d.open) d.close()
+  if (docked.value) d.setAttribute('open', '')   // show() 會搶走清單的焦點
+  else d.showModal()
+}
+onMounted(show)
+watch(docked, show, { flush: 'post' })
+
+// 按下和放開都在外面才算，從裡面拖曳選字到外面不算
+const outside = (e: MouseEvent) => { const r = dialog.value!.getBoundingClientRect(); return e.target === dialog.value && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) }
+const pressed = ref(false)
+const release = (e: MouseEvent) => { if (props.dismissable && !docked.value && pressed.value && outside(e)) emit('close') }
 </script>
 
 <template>
-  <dialog ref="dialog" class="page" :aria-label="title" @cancel.self.prevent="emit('close')">
+  <dialog ref="dialog" class="page" :class="{ docked, left }" :aria-label="title" @cancel.self.prevent="emit('close')" @pointerdown="pressed = outside($event)" @click="release">
     <div class="body">
-      <header class="bar"><button @click="emit('close')">返回</button><h1>{{ title }}</h1></header>
+      <header class="bar"><button @click="emit('close')">{{ size === 'narrow' ? '返回' : '關閉' }}</button><h1>{{ title }}</h1></header>
       <slot />
     </div>
   </dialog>
