@@ -10,10 +10,12 @@ const loaded = ref(false)
 const picked = reactive(new Set<string>())
 const filter = ref('')
 const goal = ref('')
+const mode = ref<'main' | 'merge'>('main')
 const error = ref('')
 const busy = ref(false)
 const editing = ref<SeriesRow | null>(null)
 const parent = ref('')
+const dropped = reactive(new Set<string>())   // 要拿掉的舊名稱
 
 async function load() {
   try { all.value = await api.series(); loaded.value = true } catch (e) { error.value = messageOf(e) }
@@ -30,20 +32,26 @@ const tree = computed(() => {
   return all.value.filter((s) => !s.parentId && childrenOf(s.id).length).flatMap((s) => walk(s, 0))
 })
 const usable = computed(() => all.value.filter((s) => s.count))
-const shown = computed(() => { const q = filter.value.trim().toLowerCase(); return usable.value.filter((s) => !q || s.name.toLowerCase().includes(q) || upper(s)?.toLowerCase().includes(q)) })
-const choices = computed(() => { const p = [...picked].map((id) => byId.value.get(id)!); return [...new Set([...p.map(upper), ...p.map((s) => s.name)])].filter((x) => x !== undefined) })
+const shown = computed(() => { const q = filter.value.trim().toLowerCase(); return usable.value.filter((s) => !q || s.name.toLowerCase().includes(q) || upper(s)?.toLowerCase().includes(q) || s.aliases.some((a) => a.toLowerCase().includes(q))) })
+const choices = computed(() => { const p = [...picked].map((id) => byId.value.get(id)!); return [...new Set([...(mode.value === 'main' ? p.map(upper) : []), ...p.map((s) => s.name)])].filter((x) => x !== undefined) })
 
 function reset() { picked.clear(); goal.value = '' }
 function toggle(s: SeriesRow) {
   if (!picked.delete(s.id)) { picked.add(s.id); if (picked.size === 1) goal.value = upper(s) ?? s.name }
   if (!picked.size) reset()
 }
-async function group(clear = false) {
+async function act(run: () => Promise<void>) {
   busy.value = true
   error.value = ''
-  try { await api.groupSeries([...picked], clear ? null : goal.value.trim()); reset(); await load() } catch (e) { error.value = messageOf(e) } finally { busy.value = false }
+  try { await run(); reset(); await load() } catch (e) { error.value = messageOf(e) } finally { busy.value = false }
 }
-function edit(s: SeriesRow) { parent.value = s.parentId ?? ''; editing.value = s }
+const group = (clear = false) => act(() => api.groupSeries([...picked], clear ? null : goal.value.trim()))
+function merge() {
+  const name = goal.value.trim(), ids = [...picked]
+  const others = ids.map((id) => byId.value.get(id)!.name).filter((n) => n !== name)
+  if (confirm(`把「${others.join('」「')}」合併成「${name}」？合併後無法自動拆開。`)) act(() => api.mergeSeries(ids, name))
+}
+function edit(s: SeriesRow) { dropped.clear(); parent.value = s.parentId ?? ''; editing.value = s }
 const members = computed(() => (editing.value ? childrenOf(editing.value.id) : []))
 /** 不能選自己和底下的當上層，也不能把自己的上層加進來，否則會繞成一圈 */
 const parents = computed(() => { const s = editing.value; if (!s) return []; const no = new Set([s.id, ...below(s.id).map((x) => x.id)]); return all.value.filter((x) => !no.has(x.id)) })
@@ -52,11 +60,11 @@ const candidates = computed(() => {
   for (let at = parent.value; at && !no.has(at); at = byId.value.get(at)?.parentId ?? '') no.add(at)
   return usable.value.filter((x) => !no.has(x.id)).map((x) => ({ ...x, sub: upper(x) && `目前在「${upper(x)}」底下` }))
 })
-const save = (e: Edit) => api.editSeries(editing.value!.id, { ...e, parentId: parent.value || null })
+const save = (e: Edit) => api.editSeries(editing.value!.id, { ...e, parentId: parent.value || null, removeAliases: [...dropped] })
 </script>
 
 <template>
-  <p class="hint">勾選相關的系列，再選一個當主系列，其他的會放在它底下。主系列也可以再放進另一個主系列。</p>
+  <p class="hint">勾選相關的系列，放在同一個主系列底下，或合併成一個系列。主系列也可以再放進另一個主系列。</p>
   <p v-if="error" role="alert">{{ error }}</p>
   <section v-if="tree.length">
     <h2>主系列</h2>
@@ -72,19 +80,33 @@ const save = (e: Edit) => api.editSeries(editing.value!.id, { ...e, parentId: pa
     <ul class="plain checks">
       <li v-for="s in shown" :key="s.id">
         <label><input type="checkbox" :checked="picked.has(s.id)" @change="toggle(s)" /><span>{{ s.name }}</span><span v-if="upper(s)" class="sub">→ {{ upper(s) }}</span></label>
+        <button class="quiet" :aria-label="`編輯 ${s.name}`" @click="edit(s)">編輯</button>
       </li>
     </ul>
     <p v-if="loaded && !usable.length" class="empty">還沒有任何系列。</p>
   </section>
-  <form v-if="picked.size" class="sheet" @submit.prevent="group()">
-    <NamePicker v-model="goal" :label="`這 ${picked.size} 個系列的主系列`" :options="choices" :suggestions="all.map((s) => s.name)" />
+  <form v-if="picked.size" class="sheet" @submit.prevent="mode === 'merge' ? merge() : group()">
+    <div class="segment" role="radiogroup" aria-label="這些系列要">
+      <label><input v-model="mode" type="radio" value="main" />設主系列</label>
+      <label><input v-model="mode" type="radio" value="merge" />合併成一個</label>
+    </div>
+    <NamePicker v-model="goal" :label="mode === 'merge' ? `這 ${picked.size} 個系列合併後的名稱` : `這 ${picked.size} 個系列的主系列`" :options="choices" :suggestions="all.map((s) => s.name)" />
     <div class="row actions">
-      <button type="button" :disabled="busy" @click="group(true)">移出主系列</button>
-      <button class="primary grow" :disabled="busy">設定主系列</button>
+      <button v-if="mode === 'main'" type="button" :disabled="busy" @click="group(true)">移出主系列</button>
+      <button class="primary grow" :disabled="busy">{{ mode === 'merge' ? '合併系列' : '設定主系列' }}</button>
     </div>
   </form>
   <GroupEditor v-if="editing" title="編輯系列" :name="editing.name" name-label="系列名稱" :members="members" member-label="底下的系列" :candidates="candidates" :save="save"
     @close="editing = null" @saved="editing = null; load()">
     <label>上層系列<select v-model="parent"><option value="">沒有</option><option v-for="p in parents" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
+    <section v-if="editing.aliases.length">
+      <h2>合併進來的名稱</h2>
+      <p class="hint">匯入或新增時遇到這些名稱，會歸到這個系列。</p>
+      <ul class="plain pick">
+        <li v-for="a in editing.aliases" :key="a"><span :class="{ gone: dropped.has(a) }">{{ a }}</span>
+          <button v-if="dropped.has(a)" type="button" class="quiet" :aria-label="`復原 ${a}`" @click="dropped.delete(a)">復原</button>
+          <button v-else type="button" class="quiet danger" :aria-label="`移除 ${a}`" @click="dropped.add(a)">移除</button></li>
+      </ul>
+    </section>
   </GroupEditor>
 </template>

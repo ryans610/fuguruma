@@ -67,6 +67,22 @@ public sealed class Series : IOwned
     public Guid? ParentId { get; set; }
 }
 
+/// <summary>合併掉的系列名稱，之後匯入或新增時會歸到合併後的系列。</summary>
+public sealed class SeriesAlias : IOwned
+{
+    public Guid OwnerId { get; set; }
+    public required string Name { get; set; }
+    public Guid SeriesId { get; set; }
+}
+
+/// <summary>使用者自訂的標籤。跟著作品走，沒有書使用就不存在。</summary>
+public sealed class WorkTag : IOwned
+{
+    public Guid OwnerId { get; set; }
+    public Guid WorkId { get; set; }
+    public required string Name { get; set; }
+}
+
 /// <summary>同一本書的不同版本共用一個 Work，閱讀狀態記在這裡。</summary>
 public sealed class Work : IOwned
 {

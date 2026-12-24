@@ -15,8 +15,8 @@ const seriesQ = ref('')
 const revision = ref(0)
 const text = (v: unknown) => (typeof v === 'string' ? v : '')
 
-const f = reactive({ q: text(route.query.q), status: '', person: '', publisher: '', group: '', series: '', kind: '' })
-const options = reactive({ person: [] as Named[], publisher: [] as Named[], group: [] as Named[], series: [] as SeriesRow[] })
+const f = reactive({ q: text(route.query.q), status: '', person: '', publisher: '', group: '', series: '', tag: '', kind: '' })
+const options = reactive({ person: [] as Named[], publisher: [] as Named[], group: [] as Named[], series: [] as SeriesRow[], tag: [] as Named[] })
 const optionsLoaded = ref(false)
 const works = ref<WorkRow[]>([])
 const total = ref(0)
@@ -46,8 +46,8 @@ async function load(more = false, keep = false) {
   } catch (e) { if (mine === run) error.value = messageOf(e) } finally { if (mine === run) busy.value = false }
 }
 async function loadOptions() {
-  const [a, p, s] = await Promise.all([api.authors(), api.publishers(), api.series()])
-  Object.assign(options, { person: a.targets, publisher: p.targets, group: p.groups, series: s.filter((x) => x.count) })
+  const [a, p, s, t] = await Promise.all([api.authors(), api.publishers(), api.series(), api.tags().catch(() => [])])
+  Object.assign(options, { person: a.targets, publisher: p.targets, group: p.groups, series: s.filter((x) => x.count), tag: t.map((x) => ({ id: x.name, name: x.name })) })
   optionsLoaded.value = true
 }
 let timer = 0
@@ -66,11 +66,11 @@ watch(bySeries, () => { error.value = '' })
 const view = (series: boolean) => router.replace({ query: { ...route.query, view: series ? 'series' : undefined } })
 onMounted(() => { load(); loadOptions().catch((e) => { if (bySeries.value) error.value = messageOf(e) }) })
 // 平常只列最上層，搜尋時每一層都找
-const seriesShown = computed(() => { const q = seriesQ.value.trim().toLowerCase(); return options.series.filter((s) => (q ? s.name.toLowerCase().includes(q) : !s.parentId)) })
+const seriesShown = computed(() => { const q = seriesQ.value.trim().toLowerCase(); return options.series.filter((s) => (q ? [s.name, ...s.aliases].some((n) => n.toLowerCase().includes(q)) : !s.parentId)) })
 
-const filterLabels = { person: '作者', publisher: '出版社', group: '集團', series: '系列' } as const
-const active = () => [f.person, f.publisher, f.group, f.series, f.kind].filter(Boolean).length
-const clear = () => Object.assign(f, { person: '', publisher: '', group: '', series: '', kind: '' })
+const filterLabels = { person: '作者', publisher: '出版社', group: '集團', series: '系列', tag: '標籤' } as const
+const active = () => [f.person, f.publisher, f.group, f.series, f.tag, f.kind].filter(Boolean).length
+const clear = () => Object.assign(f, { person: '', publisher: '', group: '', series: '', tag: '', kind: '' })
 function changed() { revision.value++; load(false, true); loadOptions().catch(() => {}) }
 
 // 詳細資料蓋在藏書上面，返回時清單還在原來的位置
@@ -107,7 +107,7 @@ function search(q: string) {
     </template>
     <template v-else>
       <div class="row">
-        <SearchBox v-model="f.q" class="grow" label="搜尋" placeholder="書名、任何筆名、出版社、系列" />
+        <SearchBox v-model="f.q" class="grow" label="搜尋" placeholder="書名、筆名、出版社、系列、標籤" />
         <button :aria-expanded="showFilters" @click="showFilters = !showFilters">篩選{{ active() ? `（${active()}）` : '' }}</button>
       </div>
       <div class="tabs" role="radiogroup" aria-label="閱讀狀態">

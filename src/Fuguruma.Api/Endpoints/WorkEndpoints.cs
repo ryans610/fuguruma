@@ -5,7 +5,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fuguruma.Api.Endpoints;
 
-public sealed record StatusInput(string Status);
+public sealed record StatusInput(string Status, DateOnly? FinishedOn);
+public sealed record TagsInput(string[]? Tags);
+/// <summary>NewName 和現有的標籤相同就合併；是空的就刪除標籤。</summary>
+public sealed record RenameTagInput(string? Name, string? NewName);
 public sealed record LinkWorksInput(Guid[] WorkIds);
 public sealed record ImportItem(string ExternalId, string Title, AuthorInput[]? Authors, string? Publisher, string? Isbn, string? PubDate,
     string? CoverUrl, string? Series, string? Status, string? FinishedOn);
@@ -33,6 +36,7 @@ public sealed class ImportResult
 public static class WorkEndpoints
 {
     private const int MaxImport = 5000;
+    private const int MaxTag = 50;
 
     public static void MapWorks(this RouteGroupBuilder api)
     {
@@ -45,7 +49,38 @@ public static class WorkEndpoints
             if (r.Status is not ("unread" or "reading" or "finished")) return Results.Problem("閱讀狀態不正確", statusCode: 400);
             var work = await db.Works.FirstOrDefaultAsync(w => w.Id == id, ct);
             if (work is null) return Results.NotFound();
-            SetStatus(work, r.Status);
+            SetStatus(work, r.Status, r.FinishedOn);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        api.MapPut("/works/{id:guid}/tags", async (Guid id, TagsInput r, AppDb db, CancellationToken ct) =>
+        {
+            var tags = (r.Tags ?? []).Select(TagName).Where(t => t != "").Distinct().ToList();
+            if (tags.Any(t => t.Length > MaxTag)) return Results.Problem($"標籤最多 {MaxTag} 個字", statusCode: 400);
+            if (!await db.Works.AnyAsync(w => w.Id == id, ct)) return Results.NotFound();
+            var old = await db.WorkTags.Where(t => t.WorkId == id).ToListAsync(ct);
+            db.WorkTags.RemoveRange(old.Where(o => !tags.Contains(o.Name)));
+            db.WorkTags.AddRange(tags.Where(t => old.All(o => o.Name != t)).Select(t => new WorkTag { WorkId = id, Name = t }));
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        api.MapGet("/tags", async (AppDb db, CancellationToken ct) => Results.Ok(await db.WorkTags.GroupBy(t => t.Name)
+            .Select(g => new { Name = g.Key, Count = g.Count() }).OrderByDescending(t => t.Count).ThenBy(t => t.Name).ToListAsync(ct)));
+
+        api.MapPost("/tags/rename", async (RenameTagInput r, AppDb db, CancellationToken ct) =>
+        {
+            var name = TagName(r.NewName);
+            if (name.Length > MaxTag) return Results.Problem($"標籤最多 {MaxTag} 個字", statusCode: 400);
+            if (name == r.Name) return Results.NoContent();
+            var old = await db.WorkTags.Where(t => t.Name == r.Name).ToListAsync(ct);
+            db.WorkTags.RemoveRange(old);
+            if (name != "")
+            {
+                var has = await db.WorkTags.Where(t => t.Name == name).Select(t => t.WorkId).ToListAsync(ct);
+                db.WorkTags.AddRange(old.Where(t => !has.Contains(t.WorkId)).Select(t => new WorkTag { WorkId = t.WorkId, Name = name }));
+            }
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
@@ -75,13 +110,16 @@ public static class WorkEndpoints
         });
     }
 
+    /// <summary>有人習慣打 #，拿掉後才不會變成兩個標籤。</summary>
+    private static string TagName(string? s) => (s ?? "").Trim().TrimStart('#', '＃').Trim();
+
     public static Task<List<SuggestionRow>> SuggestAsync(AppDb db, Guid? work, CancellationToken ct) =>
         db.Database.SqlQuery<SuggestionRow>($"select * from suggest_links({work}::uuid)").ToListAsync(ct);
 
-    public static void SetStatus(Work work, string status)
+    public static void SetStatus(Work work, string status, DateOnly? finishedOn = null)
     {
         work.Status = status;
-        work.FinishedOn = status != "finished" ? null : work.FinishedOn ?? DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));   // 台灣日期
+        work.FinishedOn = status != "finished" ? null : finishedOn ?? work.FinishedOn ?? DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8));   // 台灣日期
     }
 
     /// <summary>檔案來自使用者的瀏覽器，格式不能照單全收。</summary>

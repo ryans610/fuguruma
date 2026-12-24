@@ -10,15 +10,21 @@ export interface Edition {
 }
 export interface WorkRow {
   workId: string; status: Status; finishedOn: string | null; title: string; authors: string | null; series: string | null; seriesNo: number | null
-  coverUrl: string | null; kinds: string | null; editions: Edition[]
+  coverUrl: string | null; kinds: string | null; tags: string[]; editions: Edition[]
 }
-export interface EditionDetail extends Edition {
+export interface CopyDetail { id?: string; kind: Kind; platform: string; location: string }
+export interface EditionDetail extends Omit<Edition, 'copies'> {
+  copies: CopyDetail[]
   coverUrl: string | null; note: string; seriesNo: number | null
   /** 從最上層排到最下層 */
   series: string[]
   authors: (Credit & { canonical: string | null })[]
 }
-export interface WorkDetail { workId: string; status: Status; finishedOn: string | null; editions: EditionDetail[] }
+export interface WorkDetail { workId: string; status: Status; finishedOn: string | null; tags: string[]; editions: EditionDetail[] }
+export interface BookEdit {
+  title: string; isbn: string; authors: Credit[]; publisher: string; series: string; seriesNo: number | null; pubDate: string; note: string; copies: CopyDetail[]
+}
+export interface TagRow { name: string; count: number }
 /** 修改現有的一組：只送有變動的成員 */
 export interface Edit { name: string; add: string[]; remove: string[] }
 export interface Suggestion { workA: string; titleA: string; infoA: string; workB: string; titleB: string; infoB: string }
@@ -29,8 +35,8 @@ export interface BookInput {
   pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status
 }
 export interface Named { id: string; name: string }
-/** count 包含底下各層，own 只算直接屬於這個系列的 */
-export interface SeriesRow extends Named { parentId: string | null; count: number; own: number }
+/** count 包含底下各層，own 只算直接屬於這個系列的。aliases 是合併進來的舊名稱 */
+export interface SeriesRow extends Named { parentId: string | null; count: number; own: number; aliases: string[] }
 export interface AuthorNameRow extends Named { personId: string | null; isOverride: boolean }
 export interface PublisherNameRow extends Named { publisherId: string | null; isOverride: boolean }
 export interface PublisherRow extends Named { groupId: string | null }
@@ -61,19 +67,25 @@ export const api = {
   books: (p: Record<string, string | number | boolean | undefined>) => {
     const q = new URLSearchParams()
     for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== '') q.set(k, String(v))
-    return call<{ total: number; items: WorkRow[] }>('GET', `/books?${q}`)
+    // 部署時前端比後端早幾分鐘上線，舊後端的回應沒有 tags
+    return call<{ total: number; items: WorkRow[] }>('GET', `/books?${q}`).then((r) => ({ ...r, items: r.items.map((w) => ({ ...w, tags: w.tags ?? [] })) }))
   },
   work: (id: string) => call<WorkDetail>('GET', `/works/${id}`),
   addBook: (b: BookInput) => call<{ id: string; workId: string; isNew: boolean; similar: Suggestion[] }>('POST', '/books', b),
+  editBook: (id: string, b: BookEdit) => call<void>('PUT', `/books/${id}`, b),
   deleteBook: (id: string) => call<void>('DELETE', `/books/${id}`),
-  setStatus: (workId: string, status: Status) => call<void>('PUT', `/works/${workId}/status`, { status }),
+  setStatus: (workId: string, status: Status, finishedOn?: string) => call<void>('PUT', `/works/${workId}/status`, { status, finishedOn }),
+  setTags: (workId: string, tags: string[]) => call<void>('PUT', `/works/${workId}/tags`, { tags }),
+  tags: () => call<TagRow[]>('GET', '/tags'),
+  renameTag: (name: string, newName: string | null) => call<void>('POST', '/tags/rename', { name, newName }),
   linkWorks: (workIds: string[]) => call<void>('POST', '/works/link', { workIds }),
   splitBook: (bookId: string) => call<void>('POST', `/books/${bookId}/split`),
   suggestions: () => call<Suggestion[]>('GET', '/works/suggestions'),
   importReadmoo: (items: ImportItem[]) => call<ImportResult>('POST', '/import/readmoo', { items }),
   series: () => call<SeriesRow[]>('GET', '/series'),
   groupSeries: (ids: string[], mainName: string | null) => call<void>('POST', '/series/group', { ids, mainName }),
-  editSeries: (id: string, e: Edit & { parentId: string | null }) => call<void>('PUT', `/series/${id}`, e),
+  mergeSeries: (ids: string[], name: string) => call<void>('POST', '/series/merge', { ids, name }),
+  editSeries: (id: string, e: Edit & { parentId: string | null; removeAliases: string[] }) => call<void>('PUT', `/series/${id}`, e),
   authors: () => call<{ names: AuthorNameRow[]; targets: Named[] }>('GET', '/authors'),
   linkAuthors: (nameIds: string[], targetId: string | null, newName: string | null) => call<void>('POST', '/authors/link', { nameIds, targetId, newName }),
   editAuthor: (id: string, e: Edit) => call<void>('PUT', `/authors/${id}`, e),
@@ -84,5 +96,6 @@ export const api = {
   editGroup: (id: string, e: Edit) => call<void>('PUT', `/publishers/groups/${id}`, e),
 }
 
+export const platforms = ['Readmoo 讀墨', 'Kobo', 'Kindle', 'Google Play 圖書', '博客來', '檔案']
 export const groupLabel = (name: string) => (name.endsWith('集團') ? name : `${name}集團`)
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))

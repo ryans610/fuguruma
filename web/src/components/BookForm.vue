@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
-import { api, messageOf, statusLabel, type BookInfo, type Kind, type Status, type Suggestion } from '../api'
+import { ref } from 'vue'
+import { api, messageOf, platforms, statusLabel, type BookInfo, type Kind, type Status, type Suggestion } from '../api'
+import BookFields from './BookFields.vue'
 
 const props = defineProps<{ isbn: string; info: BookInfo | null; ownedKinds: Kind[]; ownedTitle?: string }>()
 const emit = defineEmits<{ saved: [title: string, workId: string, similar: Suggestion[]]; cancel: [] }>()
 
 // 記住上次的位置與平台，連續掃同一櫃的書時不用重填
 const memory = (() => { try { return JSON.parse(localStorage.getItem('last-copy') ?? '{}') } catch { return {} } })()
-const f = reactive({
+const f = ref({
   isbn: props.isbn,
   title: props.info?.title ?? props.ownedTitle ?? '',
   authors: props.info?.authors.length ? props.info.authors.map((a) => ({ ...a })) : [{ name: '', role: '著' }],
@@ -18,21 +19,19 @@ const f = reactive({
   platform: memory.platform ?? '', location: memory.location ?? '',
   status: 'unread' as Status,
 })
-const roles = ['著', '譯', '編', '編著', '主編', '繪', '文', '圖', '攝影']
-const seriesNames = ref<string[]>([])
 const busy = ref(false)
 const error = ref('')
-onMounted(async () => { seriesNames.value = (await api.series().catch(() => [])).map((s) => s.name) })
 
 async function save() {
+  const b = f.value
   busy.value = true
   error.value = ''
   try {
-    const no = f.seriesNo === '' ? null : Number(f.seriesNo)
-    const r = await api.addBook({ ...f, authors: f.authors.filter((a) => a.name.trim()), seriesNo: no, coverUrl: props.info?.coverUrl ?? null,
-      platform: f.kind === 'ebook' ? f.platform : '', location: f.kind === 'paper' ? f.location : '' })
-    try { localStorage.setItem('last-copy', JSON.stringify({ kind: f.kind, platform: f.platform, location: f.location })) } catch { /* 無痕模式 */ }
-    emit('saved', f.title, r.workId, r.similar)
+    const no = b.seriesNo === '' ? null : Number(b.seriesNo)
+    const r = await api.addBook({ ...b, authors: b.authors.filter((a) => a.name.trim()), seriesNo: no, coverUrl: props.info?.coverUrl ?? null,
+      platform: b.kind === 'ebook' ? b.platform : '', location: b.kind === 'paper' ? b.location : '' })
+    try { localStorage.setItem('last-copy', JSON.stringify({ kind: b.kind, platform: b.platform, location: b.location })) } catch { /* 無痕模式 */ }
+    emit('saved', b.title, r.workId, r.similar)
   } catch (e) { error.value = messageOf(e) } finally { busy.value = false }
 }
 </script>
@@ -46,27 +45,7 @@ async function save() {
       <label class="grow">書名<input v-model="f.title" required :readonly="!!ownedTitle" /></label>
     </div>
 
-    <template v-if="!ownedTitle">
-      <fieldset>
-        <legend>作者</legend>
-        <div v-for="(a, i) in f.authors" :key="i" class="row">
-          <input v-model="a.name" class="grow" :aria-label="`第 ${i + 1} 位作者`" />
-          <select v-model="a.role" :aria-label="`第 ${i + 1} 位的職責`"><option v-for="r in roles.includes(a.role) ? roles : [a.role, ...roles]" :key="r">{{ r }}</option></select>
-          <button type="button" class="quiet" :aria-label="`移除第 ${i + 1} 位`" @click="f.authors.splice(i, 1)">移除</button>
-        </div>
-        <button type="button" class="quiet" @click="f.authors.push({ name: '', role: '譯' })">新增作者或譯者</button>
-      </fieldset>
-      <label>出版社<input v-model="f.publisher" /></label>
-      <div class="row">
-        <label class="grow">系列<input v-model="f.series" list="series-names" /></label>
-        <label class="short">集數<input v-model="f.seriesNo" type="number" inputmode="decimal" step="any" min="0" /></label>
-      </div>
-      <datalist id="series-names"><option v-for="s in seriesNames" :key="s" :value="s" /></datalist>
-      <div class="row">
-        <label class="grow">ISBN<input v-model="f.isbn" inputmode="numeric" :readonly="!!isbn" /></label>
-        <label class="short wide">出版日<input v-model="f.pubDate" /></label>
-      </div>
-    </template>
+    <BookFields v-if="!ownedTitle" v-model="f" :isbn-locked="!!isbn" />
 
     <div class="segment" role="radiogroup" aria-label="版本">
       <label><input v-model="f.kind" type="radio" value="paper" />紙本</label>
@@ -74,7 +53,7 @@ async function save() {
     </div>
     <label v-if="f.kind === 'paper'">放在哪裡<input v-model="f.location" placeholder="書房 A 櫃第 3 層" /></label>
     <label v-else>平台<input v-model="f.platform" list="platforms" placeholder="Readmoo 讀墨" /></label>
-    <datalist id="platforms"><option v-for="p in ['Readmoo 讀墨', 'Kobo', 'Kindle', 'Google Play 圖書', '博客來', '檔案']" :key="p" :value="p" /></datalist>
+    <datalist id="platforms"><option v-for="p in platforms" :key="p" :value="p" /></datalist>
 
     <div v-if="!ownedTitle" class="segment three" role="radiogroup" aria-label="閱讀狀態">
       <label v-for="(label, s) in statusLabel" :key="s"><input v-model="f.status" type="radio" :value="s" />{{ label }}</label>

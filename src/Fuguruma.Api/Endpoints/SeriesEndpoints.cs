@@ -6,7 +6,8 @@ namespace Fuguruma.Api.Endpoints;
 /// <summary>MainName 是空的：移出主系列。</summary>
 public sealed record SeriesGroupInput(Guid[] Ids, string? MainName);
 /// <summary>Add、Remove 是直接底下的系列。</summary>
-public sealed record SeriesInput(string? Name, Guid? ParentId, Guid[]? Add, Guid[]? Remove);
+public sealed record SeriesInput(string? Name, Guid? ParentId, Guid[]? Add, Guid[]? Remove, string[]? RemoveAliases);
+public sealed record SeriesMergeInput(Guid[] Ids, string? Name);
 
 /// <summary>list_series 的一列。Count 包含底下各層，Own 只算直接屬於這個系列的。</summary>
 public sealed class SeriesRow
@@ -16,6 +17,8 @@ public sealed class SeriesRow
     public Guid? ParentId { get; set; }
     public long Count { get; set; }
     public long Own { get; set; }
+    /// <summary>合併進來的舊名稱。</summary>
+    public string[] Aliases { get; set; } = [];
 }
 
 public static class SeriesEndpoints
@@ -46,6 +49,18 @@ public static class SeriesEndpoints
             return Results.NoContent();
         });
 
+        api.MapPost("/series/merge", async (SeriesMergeInput r, AppDb db, CancellationToken ct) =>
+        {
+            if (r.Name?.Trim() is not { Length: > 0 } name) return Results.Problem("名稱不能空白", statusCode: 400);
+            var ids = r.Ids.Distinct().ToArray();
+            var picked = await db.Series.Where(s => ids.Contains(s.Id)).Select(s => s.Name).ToListAsync(ct);
+            var others = picked.Count(n => n != name);
+            if (others == 0 || (others == 1 && picked.Count == 1 && !await db.Series.AnyAsync(s => s.Name == name, ct)))
+                return Results.Problem("至少要選兩個系列", statusCode: 400);
+            await db.Database.ExecuteSqlAsync($"select merge_series({ids}, {name})", ct);
+            return Results.NoContent();
+        });
+
         api.MapPut("/series/{id:guid}", async (Guid id, SeriesInput r, AppDb db, CancellationToken ct) =>
         {
             if (r.Name?.Trim() is not { Length: > 0 } name) return Results.Problem("名稱不能空白", statusCode: 400);
@@ -57,6 +72,8 @@ public static class SeriesEndpoints
             series.ParentId = r.ParentId;
             foreach (var s in (r.Remove ?? []).Where(all.ContainsKey).Select(x => all[x]).Where(s => s.ParentId == id)) s.ParentId = null;
             foreach (var s in (r.Add ?? []).Where(all.ContainsKey).Select(x => all[x])) s.ParentId = id;
+            var aliases = r.RemoveAliases ?? [];
+            db.SeriesAliases.RemoveRange(await db.SeriesAliases.Where(a => a.SeriesId == id && aliases.Contains(a.Name)).ToListAsync(ct));
             // 改動的關係都連著這個系列，所以繞成一圈的話一定會經過它
             if (IsAbove(all, series, series)) return Results.Problem("上層系列不能同時在底下", statusCode: 400);
             await db.SaveChangesAsync(ct);

@@ -9,6 +9,10 @@ namespace Fuguruma.Api.Endpoints;
 public sealed record AuthorInput(string Name, string? Role);
 public sealed record BookInput(string? Isbn, string Title, AuthorInput[]? Authors, string? Publisher, string? Series, decimal? SeriesNo,
     string? PubDate, string? CoverUrl, string? Note, string Kind, string? Platform, string? Location, string? Status);
+/// <summary>Id 是現有的持有版本；沒有就新增，沒列出來的就刪除。</summary>
+public sealed record CopyInput(Guid? Id, string Kind, string? Platform, string? Location);
+public sealed record BookEdit(string? Isbn, string? Title, AuthorInput[]? Authors, string? Publisher, string? Series, decimal? SeriesNo,
+    string? PubDate, string? Note, CopyInput[]? Copies);
 
 /// <summary>search_books 的一列：一個作品，底下的版本放在 Editions（JSON）。</summary>
 public sealed class BookRow
@@ -24,6 +28,7 @@ public sealed class BookRow
     public string? Kinds { get; set; }
     public string Editions { get; set; } = "[]";
     public long Total { get; set; }
+    public string[] Tags { get; set; } = [];
 }
 
 public static class BookEndpoints
@@ -38,14 +43,14 @@ public static class BookEndpoints
             return Results.Ok(new { isbn = n.ToString(), owned, ownedKinds, info = await lookup.FindAsync(n, ct) });
         });
 
-        api.MapGet("/books", async (string? q, Guid? person, Guid? publisher, Guid? group, Guid? series, bool? direct, string? kind, string? status, int? limit, int? offset, AppDb db, CancellationToken ct) =>
+        api.MapGet("/books", async (string? q, Guid? person, Guid? publisher, Guid? group, Guid? series, bool? direct, string? kind, string? status, string? tag, int? limit, int? offset, AppDb db, CancellationToken ct) =>
         {
             var rows = await db.Database.SqlQuery<BookRow>(
-                $"""select * from search_books({q ?? ""}::text, {person}::uuid, {publisher}::uuid, {group}::uuid, {series}::uuid, {kind}::text, {status}::text, {limit ?? 50}, {offset ?? 0}, {direct ?? false})""").ToListAsync(ct);
+                $"""select * from search_books({q ?? ""}::text, {person}::uuid, {publisher}::uuid, {group}::uuid, {series}::uuid, {kind}::text, {status}::text, {limit ?? 50}, {offset ?? 0}, {direct ?? false}, {tag}::text)""").ToListAsync(ct);
             return Results.Ok(new
             {
                 total = rows.Count > 0 ? rows[0].Total : 0,
-                items = rows.Select(r => new { r.WorkId, r.Status, r.FinishedOn, r.Title, r.Authors, r.Series, r.SeriesNo, r.CoverUrl, r.Kinds, editions = JsonSerializer.Deserialize<JsonElement>(r.Editions) }),
+                items = rows.Select(r => new { r.WorkId, r.Status, r.FinishedOn, r.Title, r.Authors, r.Series, r.SeriesNo, r.CoverUrl, r.Kinds, r.Tags, editions = JsonSerializer.Deserialize<JsonElement>(r.Editions) }),
             });
         });
 
@@ -78,13 +83,49 @@ public static class BookEndpoints
                     SeriesId = await SeriesIdAsync(db, r.Series, ct),
                 };
                 db.Books.Add(book);
-                await AddAuthorsAsync(db, book.Id, r.Authors ?? [], ct);
+                await SetAuthorsAsync(db, book.Id, r.Authors ?? [], ct);
             }
             db.Copies.Add(new Copy { BookId = book.Id, Kind = r.Kind, Platform = r.Platform?.Trim() ?? "", Location = r.Location?.Trim() ?? "" });
             await db.SaveChangesAsync(ct);
             // 順便看看是不是已經有同一本書的其他版本
             var similar = isNew ? await WorkEndpoints.SuggestAsync(db, book.WorkId, ct) : [];
             return Results.Ok(new { book.Id, book.WorkId, isNew, similar });
+        });
+
+        api.MapPut("/books/{id:guid}", async (Guid id, BookEdit r, AppDb db, CancellationToken ct) =>
+        {
+            if (r.Title?.Trim() is not { Length: > 0 } title) return Results.Problem("書名不能空白", statusCode: 400);
+            if (r.SeriesNo is < 0 or >= 1_000_000) return Results.Problem("集數不正確", statusCode: 400);
+            var wanted = r.Copies ?? [];
+            if (wanted.Length == 0) return Results.Problem("至少要留一個版本", statusCode: 400);
+            if (wanted.Any(c => c.Kind is not ("paper" or "ebook"))) return Results.Problem("kind 只能是 paper 或 ebook", statusCode: 400);
+            long? isbn = null;
+            if (!string.IsNullOrWhiteSpace(r.Isbn))
+            {
+                if (!Isbn.TryNormalize(r.Isbn, out var n)) return Results.Problem("ISBN 格式不正確", statusCode: 400);
+                isbn = n;
+            }
+            var book = await db.Books.FirstOrDefaultAsync(b => b.Id == id, ct);
+            if (book is null) return Results.NotFound();
+            if (isbn is not null && await db.Books.Where(b => b.Isbn == isbn && b.Id != id).Select(b => b.Title).FirstOrDefaultAsync(ct) is { } same)
+                return Results.Problem($"「{same}」已經用了這個 ISBN", statusCode: 409);
+
+            (book.Isbn, book.Title, book.SeriesNo, book.PubDate, book.Note) = (isbn, title, r.SeriesNo, r.PubDate?.Trim() ?? "", r.Note?.Trim() ?? "");
+            book.PublisherNameId = await PublisherNameIdAsync(db, r.Publisher, ct);
+            book.SeriesId = await SeriesIdAsync(db, r.Series, ct);
+            await SetAuthorsAsync(db, id, r.Authors ?? [], ct);
+
+            // 更新而不是重建，匯入來源的編號才會留著
+            var copies = await db.Copies.Where(c => c.BookId == id).ToListAsync(ct);
+            db.Copies.RemoveRange(copies.Where(c => wanted.All(w => w.Id != c.Id)));
+            foreach (var w in wanted)
+            {
+                var copy = copies.FirstOrDefault(c => c.Id == w.Id);
+                if (copy is null) db.Copies.Add(copy = new Copy { BookId = id, Kind = w.Kind });
+                (copy.Kind, copy.Platform, copy.Location) = (w.Kind, w.Platform?.Trim() ?? "", w.Location?.Trim() ?? "");
+            }
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
         });
 
         api.MapDelete("/books/{id:guid}", async (Guid id, AppDb db, CancellationToken ct) =>
@@ -102,22 +143,28 @@ public static class BookEndpoints
     private static async Task<Guid?> SeriesIdAsync(AppDb db, string? name, CancellationToken ct)
     {
         if (name?.Trim() is not { Length: > 0 } n) return null;
+        // 合併掉的舊名稱，歸到合併後的系列
+        if (await db.SeriesAliases.Where(a => a.Name == n).Select(a => (Guid?)a.SeriesId).FirstOrDefaultAsync(ct) is { } merged) return merged;
         var x = await db.Series.FirstOrDefaultAsync(s => s.Name == n, ct);
         if (x is null) db.Series.Add(x = new Series { Name = n });
         return x.Id;
     }
 
-    private static async Task AddAuthorsAsync(AppDb db, Guid bookId, AuthorInput[] authors, CancellationToken ct)
+    private static async Task SetAuthorsAsync(AppDb db, Guid bookId, AuthorInput[] authors, CancellationToken ct)
     {
         var credits = authors.Where(a => !string.IsNullOrWhiteSpace(a.Name))
             .Select(a => (Name: a.Name.Trim(), Role: a.Role?.Trim() is { Length: > 0 } role ? role : "著")).Distinct().ToList();
         var names = credits.Select(c => c.Name).Distinct().ToList();
         var known = await db.AuthorNames.Where(a => names.Contains(a.Name)).ToDictionaryAsync(a => a.Name, ct);
+        var old = await db.BookAuthors.Where(a => a.BookId == bookId).ToListAsync(ct);
+        var keep = new HashSet<BookAuthor>();
         for (var i = 0; i < credits.Count; i++)
         {
             var (name, role) = credits[i];
             if (!known.TryGetValue(name, out var a)) db.AuthorNames.Add(known[name] = a = new AuthorName { Name = name });
-            db.BookAuthors.Add(new BookAuthor { BookId = bookId, AuthorNameId = a.Id, Role = role, Position = i });
+            if (old.FirstOrDefault(o => o.AuthorNameId == a.Id && o.Role == role) is { } same) { same.Position = i; keep.Add(same); }
+            else db.BookAuthors.Add(new BookAuthor { BookId = bookId, AuthorNameId = a.Id, Role = role, Position = i });
         }
+        db.BookAuthors.RemoveRange(old.Where(o => !keep.Contains(o)));
     }
 }

@@ -8,10 +8,11 @@ import PageHeader from '../components/PageHeader.vue'
 import SameBooks from '../components/SameBooks.vue'
 import SearchBox from '../components/SearchBox.vue'
 import SeriesGroups from '../components/SeriesGroups.vue'
+import TagNames from '../components/TagNames.vue'
 
 interface Row extends Named { targetId: string | null; isOverride: boolean }
 const isAdmin = inject<Ref<boolean>>('isAdmin')!
-const tab = ref<'authors' | 'publishers' | 'series' | 'works'>(useRoute().query.tab === 'works' ? 'works' : 'authors')
+const tab = ref<'authors' | 'publishers' | 'series' | 'tags' | 'works'>(useRoute().query.tab === 'works' ? 'works' : 'authors')
 const names = ref<Row[]>([])
 const targets = ref<(Named & { groupId?: string | null })[]>([])
 const groups = ref<Named[]>([])
@@ -26,7 +27,7 @@ const word = computed(() => (tab.value === 'authors' ? { one: '同一人', targe
 
 async function load() {
   error.value = ''
-  if (tab.value === 'works' || tab.value === 'series') return
+  if (tab.value !== 'authors' && tab.value !== 'publishers') return
   try {
     if (tab.value === 'authors') {
       const r = await api.authors()
@@ -90,14 +91,16 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
 <template>
   <main :class="{ picking: picked.size }">
     <PageHeader title="整理" />
-    <div class="segment four" role="radiogroup" aria-label="類型">
+    <div class="segment five" role="radiogroup" aria-label="類型">
       <label><input v-model="tab" type="radio" value="authors" />作者</label>
       <label><input v-model="tab" type="radio" value="publishers" />出版社</label>
       <label><input v-model="tab" type="radio" value="series" />系列</label>
+      <label><input v-model="tab" type="radio" value="tags" />標籤</label>
       <label><input v-model="tab" type="radio" value="works" />版本</label>
     </div>
     <SameBooks v-if="tab === 'works'" />
     <SeriesGroups v-else-if="tab === 'series'" />
+    <TagNames v-else-if="tab === 'tags'" />
     <template v-else>
       <p class="hint">勾選其實是{{ word.one }}的名稱，再指定一個代表名稱。{{ tab === 'publishers' && isAdmin ? '同一個集團的出版社也在這裡一起勾選。' : '' }}{{ isAdmin ? '你的設定會套用到所有人。' : '你的設定只影響自己。' }}</p>
       <p v-if="error" role="alert">{{ error }}</p>

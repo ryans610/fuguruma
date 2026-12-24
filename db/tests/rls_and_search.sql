@@ -98,12 +98,55 @@ update series set parent_id = null where name = '大宇宙';
 
 select pg_temp.w('外傳一') as a_work \gset
 
+-- ── 標籤 ──
+insert into work_tag select owner_id, id, '科幻' from work where id in (pg_temp.w('第一集'), pg_temp.w('外傳一'));
+insert into work_tag select owner_id, id, '想重看' from work where id = pg_temp.w('第二集');
+select pg_temp.eq('搜標籤', pg_temp.n('科幻'), 2::bigint);
+select pg_temp.eq('篩標籤要完全相同', (select count(*) from search_books('', null, null, null, null, null, null, 9, 0, false, '科')), 0::bigint);
+select pg_temp.eq('篩標籤', (select "Tags" from search_books('', null, null, null, null, null, null, 9, 0, false, '想重看')), array['想重看']);
+select link_works(array[pg_temp.w('第一集'), pg_temp.w('第二集')]);
+select pg_temp.eq('連結後標籤合在一起', (select string_agg(name, ',' order by name) from work_tag where work_id = pg_temp.w('第一集')), '想重看,科幻'::text);
+select split_book((select id from book where title = '第二集'));
+select pg_temp.eq('拆開後各留一份', (select count(*) from work_tag where work_id in (pg_temp.w('第一集'), pg_temp.w('第二集'))), 4::bigint);
+
+-- ── 合併系列 ──
+savepoint before_merge;
+create function pg_temp.s(t text) returns uuid language sql as $$ select id from series where name = t $$;
+-- 大宇宙 > 星海系列 > 星海外傳：頭尾合併，中間的不能繞成一圈
+select merge_series(array[pg_temp.s('星海外傳'), pg_temp.s('大宇宙')], '星海外傳');
+select pg_temp.eq('合併到最底層：移到最上面', (select parent_id from series where name = '星海外傳'), null::uuid);
+select pg_temp.eq('合併到最底層：中間的改掛在它底下', (select parent_id from series where name = '星海系列'), pg_temp.s('星海外傳'));
+select merge_series(array[pg_temp.s('星海系列'), pg_temp.s('星海外傳')], '全新名稱');
+select pg_temp.eq('合併成新名稱：書都移過去', pg_temp.n('', ser => pg_temp.s('全新名稱')), 3::bigint);
+select pg_temp.eq('記得所有舊名稱', (select "Aliases" from list_series() where "Name" = '全新名稱') @> array['大宇宙', '星海系列', '星海外傳'], true);
+select pg_temp.eq('舊名稱還搜得到', pg_temp.n('大宇宙'), 3::bigint);
+select pg_temp.imp('[{"externalId":"m1","title":"新的一集","series":"星海系列"}]');
+select pg_temp.eq('匯入舊名稱，歸到合併後的系列', (select series_id from book where title = '新的一集'), pg_temp.s('全新名稱'));
+insert into series (owner_id, name) values (current_user_id(), '大宇宙');
+select pg_temp.eq('舊名稱被正式使用後就不再是舊名稱', (select count(*) from series_alias where name = '大宇宙'), 0::bigint);
+select pg_temp.eq('只選自己不會合併', merge_series(array[pg_temp.s('全新名稱')], '全新名稱'), null::uuid);
+rollback to before_merge;
+
+select set_config('test.a_work', :'a_work', true);
+
 -- 換成 B
 select set_config('app.user_id', '00000000-0000-0000-0000-00000000000b', true);
 select pg_temp.eq('B 看不到 A 的書', pg_temp.n(''), 0::bigint);
 select pg_temp.eq('B 看不到 A 的作品', (select count(*) from work), 0::bigint);
 select pg_temp.eq('B 不能動 A 的作品', link_works(array(select id from work)), null::uuid);
 select pg_temp.eq('B 看不到 A 的系列', (select count(*) from series), 0::bigint);
+select pg_temp.eq('B 看不到 A 的標籤', (select count(*) from work_tag), 0::bigint);
+select pg_temp.eq('B 不能合併 A 的系列', merge_series(array['60000000-0000-0000-0000-000000000001']::uuid[], '偷來的'), null::uuid);
+do $$ begin
+  insert into work_tag select current_user_id(), current_setting('test.a_work')::uuid, '偷貼';
+  set constraints all immediate;
+  raise exception 'B 竟然能在 A 的書上加標籤';
+exception when foreign_key_violation then null; end $$;
+do $$ begin
+  insert into series_alias values (current_user_id(), '偷用', '60000000-0000-0000-0000-000000000001');
+  set constraints all immediate;
+  raise exception 'B 竟然能把名稱指到 A 的系列';
+exception when foreign_key_violation then null; end $$;
 select pg_temp.eq('B 看不到 A 的詳細資料', work_detail(:'a_work'), null::text);
 do $$ begin
   insert into series (owner_id, name, parent_id) values (current_user_id(), 'B 的系列', '60000000-0000-0000-0000-000000000001');

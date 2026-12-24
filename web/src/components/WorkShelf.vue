@@ -40,6 +40,7 @@ const detail = (w: WorkRow) => router.push({ query: { ...route.query, book: w.wo
         <span class="title">{{ w.title }}</span>
         <span v-if="w.authors" class="sub">{{ w.authors }}</span>
         <span v-if="place(w)" class="sub">{{ place(w) }}</span>
+        <span v-if="w.tags.length" class="sub">{{ w.tags.map((t) => `#${t}`).join(' ') }}</span>
         <span class="side"><span class="state" :class="w.status">{{ statusLabel[w.status] }}</span><span class="sub">{{ kinds(w) }}</span></span>
       </button>
       <div v-if="open === w.workId && !linking" class="detail">

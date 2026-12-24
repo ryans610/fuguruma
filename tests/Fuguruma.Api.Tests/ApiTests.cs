@@ -36,6 +36,7 @@ public sealed class ApiTests(ApiFixture api)
         { "GET", "/api/series" }, { "GET", "/api/lookup/9780306406157" }, { "PUT", $"/api/works/{Guid.Empty}/status" }, { "POST", "/api/works/link" },
         { "GET", "/api/works/suggestions" }, { "POST", "/api/import/readmoo" }, { "GET", "/api/authors" }, { "POST", "/api/authors/link" },
         { "GET", $"/api/works/{Guid.Empty}" }, { "POST", "/api/series/group" }, { "PUT", $"/api/series/{Guid.Empty}" },
+        { "PUT", $"/api/books/{Guid.Empty}" }, { "POST", "/api/series/merge" }, { "PUT", $"/api/works/{Guid.Empty}/tags" }, { "GET", "/api/tags" }, { "POST", "/api/tags/rename" },
         { "PUT", $"/api/authors/{Guid.Empty}" }, { "PUT", $"/api/publishers/{Guid.Empty}" }, { "PUT", $"/api/publishers/groups/{Guid.Empty}" },
         { "GET", "/api/publishers" }, { "POST", "/api/publishers/link" }, { "POST", "/api/publishers/group" },
     };
@@ -79,6 +80,14 @@ public sealed class ApiTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.NotFound, await b.Status(HttpMethod.Delete, $"/api/books/{Id(one, "id")}"));
         await b.Post("/api/works/link", new { workIds = new[] { Id(one, "workId"), Id(two, "workId") } });
         await b.Post($"/api/books/{Id(one, "id")}/split", new { });
+
+        Assert.Equal(HttpStatusCode.NoContent, await a.Status(HttpMethod.Put, $"/api/works/{Id(one, "workId")}/tags", new { tags = new[] { "甲的標籤" } }));
+        Assert.Empty((await b.Get("/api/tags")).EnumerateArray());
+        Assert.Equal(HttpStatusCode.NotFound, await b.Status(HttpMethod.Put, $"/api/works/{Id(one, "workId")}/tags", new { tags = new[] { "乙貼的" } }));
+        await b.Post("/api/tags/rename", new { name = "甲的標籤", newName = "" });
+        Assert.Equal(HttpStatusCode.BadRequest, await b.Status(HttpMethod.Post, "/api/series/merge", new { ids = new[] { hers, Guid.NewGuid() }, name = "乙合併的" }));
+        Assert.Equal(HttpStatusCode.NotFound, await b.Status(HttpMethod.Put, $"/api/books/{Id(one, "id")}", new { title = "乙改的", copies = new[] { new { kind = "paper" } } }));
+        Assert.Equal("甲的標籤", Assert.Single((await a.Get("/api/tags")).EnumerateArray()).GetProperty("name").GetString());
 
         // 同一個 ISBN、系列、讀墨編號，在乙這邊都是新的
         Assert.True((await b.Post("/api/books", Book("乙的書", isbn, series: "甲的系列"))).GetProperty("isNew").GetBoolean());
@@ -244,6 +253,109 @@ public sealed class ApiTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.BadRequest, await Group("短篇", await S("短篇")));
         Assert.Equal(HttpStatusCode.NoContent, await Group("", await S("外傳")));
         Assert.Null(await Parent("外傳"));
+    }
+
+    [Fact]
+    public async Task 合併系列()
+    {
+        var u = await api.UserAsync();
+        foreach (var name in new[] { "星海", "星海系列", "外傳" }) await u.Post("/api/books", Book(name + "一", series: name));
+        async Task<Guid> S(string name) => Id(Named(await u.Get("/api/series"), name), "id");
+        Task<HttpStatusCode> Merge(string name, params Guid[] ids) => u.Status(HttpMethod.Post, "/api/series/merge", new { ids, name });
+        await u.Post("/api/series/group", new { ids = new[] { await S("外傳") }, mainName = "星海系列" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, await Merge("星海", await S("星海")));
+        Assert.Equal(HttpStatusCode.BadRequest, await Merge("沒有的", await S("星海")));
+        Assert.Equal(HttpStatusCode.BadRequest, await Merge(" ", await S("星海"), await S("星海系列")));
+        Assert.Equal(HttpStatusCode.NoContent, await Merge("星海", await S("星海"), await S("星海系列")));
+        var merged = Named(await u.Get("/api/series"), "星海");
+        Assert.Equal((3, 2), (merged.GetProperty("count").GetInt32(), merged.GetProperty("own").GetInt32()));   // 底下的外傳跟著過來
+        Assert.Equal(["星海系列"], merged.GetProperty("aliases").EnumerateArray().Select(a => a.GetString()!));
+        Assert.Equal(2, (await u.Get("/api/series")).GetArrayLength());
+
+        // 舊名稱會歸到合併後的系列，直到使用者拿掉
+        await u.Post("/api/books", Book("星海二", series: "星海系列"));
+        Assert.Equal(3, Named(await u.Get("/api/series"), "星海").GetProperty("own").GetInt32());
+        Assert.Equal(HttpStatusCode.NoContent, await u.Status(HttpMethod.Put, $"/api/series/{Id(merged, "id")}", new { name = "星海", removeAliases = new[] { "星海系列" } }));
+        await u.Post("/api/books", Book("另一套", series: "星海系列"));
+        Assert.Equal(1, Named(await u.Get("/api/series"), "星海系列").GetProperty("own").GetInt32());
+
+        // 只選一個，併到沒勾選的現有系列也可以
+        Assert.Equal(HttpStatusCode.NoContent, await Merge("星海", await S("星海系列")));
+        Assert.Equal(4, Named(await u.Get("/api/series"), "星海").GetProperty("own").GetInt32());
+    }
+
+    [Fact]
+    public async Task 自訂標籤()
+    {
+        var u = await api.UserAsync();
+        var one = await u.Post("/api/books", Book("星海"));
+        var two = await u.Post("/api/books", Book("山徑"));
+        Task<HttpStatusCode> Tag(JsonElement book, params string[] tags) => u.Status(HttpMethod.Put, $"/api/works/{Id(book, "workId")}/tags", new { tags });
+        async Task<string> Tags() => string.Join(' ', (await u.Get("/api/tags")).EnumerateArray().Select(t => $"{t.GetProperty("name").GetString()}{t.GetProperty("count").GetInt32()}"));
+
+        Assert.Equal(HttpStatusCode.NoContent, await Tag(one, " 科幻 ", "#科幻", "", "想重看"));
+        Assert.Equal(HttpStatusCode.NoContent, await Tag(two, "科幻", "散文"));
+        Assert.Equal("科幻2 想重看1 散文1", string.Join(' ', (await Tags()).Split(' ').OrderByDescending(t => t[^1]).ThenBy(t => t, StringComparer.Ordinal)));
+        Assert.Equal(["星海"], Titles(await u.Get($"/api/books?tag={Uri.EscapeDataString("想重看")}")));
+        Assert.Equal(["山徑", "星海"], Titles(await u.Get($"/api/books?q={Uri.EscapeDataString("科幻")}")).Order(StringComparer.Ordinal));
+        var row = Assert.Single((await u.Get($"/api/books?tag={Uri.EscapeDataString("散文")}")).GetProperty("items").EnumerateArray());
+        Assert.Equal(2, row.GetProperty("tags").GetArrayLength());
+        Assert.Equal(2, (await u.Get($"/api/works/{Id(one, "workId")}")).GetProperty("tags").GetArrayLength());
+
+        // 改成已經有的名稱：合併，同一本書不會重複
+        Assert.Equal(HttpStatusCode.NoContent, await u.Status(HttpMethod.Post, "/api/tags/rename", new { name = "散文", newName = "科幻" }));
+        Assert.Equal(HttpStatusCode.NoContent, await u.Status(HttpMethod.Post, "/api/tags/rename", new { name = "想重看", newName = "重讀" }));
+        Assert.Equal("科幻2 重讀1", await Tags());
+        Assert.Equal(HttpStatusCode.NoContent, await u.Status(HttpMethod.Post, "/api/tags/rename", new { name = "科幻", newName = "" }));
+        Assert.Equal("重讀1", await Tags());
+
+        Assert.Equal(HttpStatusCode.BadRequest, await Tag(one, new string('長', 51)));
+        Assert.Equal(HttpStatusCode.NoContent, await Tag(one));
+        Assert.Equal("", await Tags());
+    }
+
+    [Fact]
+    public async Task 編輯書()
+    {
+        var u = await api.UserAsync();
+        var (isbn, taken) = (NewIsbn(), NewIsbn());
+        await u.Post("/api/books", Book("別本", taken));
+        await u.Post("/api/import/readmoo", new { items = new[] { new { externalId = "e1", title = "打錯的書名", authors = new[] { new { name = "甲" + _tag, role = "著" }, new { name = "乙" + _tag, role = "譯" } }, series = "舊系列" } } });
+        var work = (await u.Get("/api/books?q=" + Uri.EscapeDataString("打錯"))).GetProperty("items")[0];
+        async Task<JsonElement> Edition() => (await u.Get($"/api/works/{Id(work, "workId")}")).GetProperty("editions")[0];
+        var before = await Edition();
+        var (url, copy) = ($"/api/books/{Id(before, "id")}", Id(before.GetProperty("copies")[0], "id"));
+
+        // 作者對調順序並換掉職責，加一個紙本
+        object Edit(string title = "正確的書名", string? number = null, object[]? copies = null) => new
+        {
+            title, isbn = number, authors = new[] { new { name = "乙" + _tag, role = "譯" }, new { name = "甲" + _tag, role = "編" } }, publisher = "新社" + _tag, series = "新系列", seriesNo = 3, pubDate = "2025-01", note = "簽名本",
+            copies = copies ?? [new { id = copy, kind = "ebook", platform = "讀墨" }, new { kind = "paper", location = "書房" }],
+        };
+        Assert.Equal(HttpStatusCode.NoContent, await u.Status(HttpMethod.Put, url, Edit(number: isbn)));
+        var after = await Edition();
+        Assert.Equal(("正確的書名", isbn, "新社" + _tag, "2025-01", "簽名本"), (after.GetProperty("title").GetString(), after.GetProperty("isbn").GetString(), after.GetProperty("publisher").GetString(), after.GetProperty("pubDate").GetString(), after.GetProperty("note").GetString()));
+        Assert.Equal(["乙" + _tag + "譯", "甲" + _tag + "編"], after.GetProperty("authors").EnumerateArray().Select(a => a.GetProperty("name").GetString() + a.GetProperty("role").GetString()));
+        Assert.Equal(["新系列"], after.GetProperty("series").EnumerateArray().Select(s => s.GetString()!));
+        Assert.Equal(2, after.GetProperty("copies").GetArrayLength());
+
+        // 再匯入一次還認得出是同一本
+        var again = await u.Post("/api/import/readmoo", new { items = new[] { new { externalId = "e1", title = "打錯的書名" } } });
+        Assert.Equal(1, again.GetProperty("unchanged").GetInt32());
+
+        Assert.Equal(HttpStatusCode.Conflict, await u.Status(HttpMethod.Put, url, Edit(number: taken)));
+        Assert.Equal(HttpStatusCode.BadRequest, await u.Status(HttpMethod.Put, url, Edit(title: " ")));
+        Assert.Equal(HttpStatusCode.BadRequest, await u.Status(HttpMethod.Put, url, Edit(number: "123")));
+        Assert.Equal(HttpStatusCode.BadRequest, await u.Status(HttpMethod.Put, url, Edit(copies: [])));
+        Assert.Equal(HttpStatusCode.NoContent, await u.Status(HttpMethod.Put, url, Edit(copies: [new { id = copy, kind = "ebook" }])));
+        after = await Edition();
+        Assert.Equal(copy, Id(Assert.Single(after.GetProperty("copies").EnumerateArray()), "id"));
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("isbn").ValueKind);
+
+        // 完讀日可以自己填
+        Assert.Equal(HttpStatusCode.NoContent, await u.Status(HttpMethod.Put, $"/api/works/{Id(work, "workId")}/status", new { status = "finished", finishedOn = "2020-02-29" }));
+        Assert.Equal("2020-02-29", (await u.Get($"/api/works/{Id(work, "workId")}")).GetProperty("finishedOn").GetString());
     }
 
     [Fact]

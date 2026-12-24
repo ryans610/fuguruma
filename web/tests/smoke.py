@@ -53,12 +53,12 @@ def fake_camera():
 # ── 假 API ──
 def edition(i, title, kind, where, publisher):
     return dict(id=i, title=title, isbn=ISBN, pubDate='2025/12', publisher=publisher, publisherCanonical=None, groupName='大集團',
-                copies=[dict(kind=kind, platform=where if kind == 'ebook' else '', location=where if kind == 'paper' else '')])
+                copies=[dict(id='c' + i, kind=kind, platform=where if kind == 'ebook' else '', location=where if kind == 'paper' else '')])
 
 
 def work(i, title, authors, series, no, status, kinds, editions):
     return dict(workId=i, title=title, authors=authors, series=series, seriesNo=no, status=status, finishedOn='2026-05-01' if status == 'finished' else None,
-                coverUrl=None, kinds=kinds, editions=editions)
+                coverUrl=None, kinds=kinds, tags=['科幻'] if i == 'w1' else [], editions=editions)
 
 
 WORKS = [
@@ -73,8 +73,8 @@ AUTHORS = dict(names=[dict(id='a1', name='筆名甲', personId='p1', isOverride=
 PUBLISHERS = dict(names=[dict(id='n1', name='青空文化', publisherId='u1', isOverride=False), dict(id='n2', name='青空出版', publisherId='u1', isOverride=False),
                          dict(id='n3', name='綠野書房', publisherId='u2', isOverride=False), dict(id='n4', name='山海社', publisherId=None, isOverride=False)],
                   targets=[dict(id='u1', name='青空文化', groupId='g1'), dict(id='u2', name='綠野書房', groupId='g1')], groups=[dict(id='g1', name='大集團'), dict(id='g2', name='沒人用')])
-SERIES = [dict(id='s1', name='星海系列', parentId='s4', count=2, own=2), dict(id='s2', name='空的系列', parentId=None, count=0, own=0),
-          dict(id='s3', name='山徑系列', parentId=None, count=1, own=1), dict(id='s4', name='大宇宙', parentId=None, count=2, own=0)]
+SERIES = [dict(id='s1', name='星海系列', parentId='s4', count=2, own=2, aliases=['星海舊名']), dict(id='s2', name='空的系列', parentId=None, count=0, own=0, aliases=[]),
+          dict(id='s3', name='山徑系列', parentId=None, count=1, own=1, aliases=[]), dict(id='s4', name='大宇宙', parentId=None, count=2, own=0, aliases=[])]
 sent = []
 queries = []
 signed_in = True
@@ -82,7 +82,7 @@ signed_in = True
 
 def detail(i):
     w = next(w for w in WORKS if w['workId'] == i)
-    return dict(workId=i, status=w['status'], finishedOn=w['finishedOn'], editions=[
+    return dict(workId=i, status=w['status'], finishedOn=w['finishedOn'], tags=w['tags'], editions=[
         dict(e, coverUrl=None, note='', seriesNo=w['seriesNo'], series=['大宇宙', '星海系列'] if w['series'] else [],
              authors=[dict(name='筆名甲', role='著', canonical='測試作家'), dict(name='林靜', role='譯', canonical=None)]) for e in w['editions']])
 
@@ -102,7 +102,7 @@ def api(route):
         return route.fulfill(json=dict(total=len(found), items=found))
     if path.startswith('/works/w') and method == 'GET':
         return route.fulfill(json=detail(path.split('/')[-1]))
-    fixed = {'/books': dict(id='x', workId='w9', isNew=True, similar=SIMILAR), '/works/suggestions': SIMILAR, '/series': SERIES,
+    fixed = {'/books': dict(id='x', workId='w9', isNew=True, similar=SIMILAR), '/works/suggestions': SIMILAR, '/series': SERIES, '/tags': [dict(name='散文', count=3), dict(name='科幻', count=1)],
              '/import/readmoo': dict(added=2, attached=0, updated=0, unchanged=0), '/authors': AUTHORS, '/publishers': PUBLISHERS}
     return route.fulfill(json=fixed[path]) if path in fixed else route.fulfill(status=204, body='')
 
@@ -189,6 +189,16 @@ def test_app(browser, readmoo_file):
     links = g.locator('.page .card >> nth=0').locator('.link').all_inner_texts()
     ok('詳細資料：作者、出版社、集團、每一層系列都能點', links == ['筆名甲', '測試作家', '林靜', '青空文化', '大集團', '大宇宙', '星海系列'], links)
     g.click('.page >> text=尚未閱讀'); g.wait_for_timeout(200); ok('詳細資料：改閱讀狀態', ('PUT', '/works/w1/status', dict(status='unread')) == sent[-1])
+    g.click('.page >> text=已閱讀'); g.fill('.page input[type=date]', '2020-02-29'); g.wait_for_timeout(200); ok('詳細資料：改讀完的日期', sent[-1][2] == dict(status='finished', finishedOn='2020-02-29'), sent[-1])
+    g.click('[aria-label="加上標籤 散文"]'); g.wait_for_timeout(200); ok('標籤：點用過的標籤就加上', sent[-1] == ('PUT', '/works/w1/tags', dict(tags=['科幻', '散文'])), sent[-1])
+    g.fill('[aria-label=新標籤]', '想重看'); g.press('[aria-label=新標籤]', 'Enter'); g.wait_for_timeout(200); ok('標籤：輸入新標籤', sent[-1][2] == dict(tags=['科幻', '想重看']))
+    g.click('[aria-label="拿掉標籤 科幻"]'); g.wait_for_timeout(200); ok('標籤：拿掉', sent[-1][2] == dict(tags=[]))
+    g.click('.page .card >> nth=0 >> text=編輯'); g.wait_for_selector('.page .card form'); shot('13-編輯書')
+    ok('編輯：帶出現有資料', [g.input_value(f'.page .card label:has-text("{n}") input') for n in ('書名', '出版社', '系列', '集數')] == ['星海的盡頭', '青空文化', '星海系列', '1'])
+    g.fill('.page .card label:has-text("書名") input', '改好的書名'); g.click('.page .card [aria-label="移除第 2 位"]'); g.fill('.page .card textarea', '簽名本'); g.click('.page .card >> text=再加一個'); g.fill('[aria-label="第 2 個放在哪裡"]', '老家')
+    g.click('.page .card .primary'); g.wait_for_selector('.page .card form', state='detached')
+    ok('編輯：送出的資料', sent[-1] == ('PUT', '/books/b1', dict(title='改好的書名', authors=[dict(name='筆名甲', role='著')], publisher='青空文化', series='星海系列', seriesNo=1, isbn=ISBN, pubDate='2025/12', note='簽名本',
+       copies=[dict(id='cb1', kind='paper', platform='', location='書房 A3'), dict(kind='paper', platform='', location='老家')])), sent[-1])
     g.go_back(); g.wait_for_selector('.page', state='detached'); ok('詳細資料：上一頁回到清單', g.locator('.shelf > li').count() == 3)
     g.click('.tabs >> text=閱讀中'); g.wait_for_timeout(400); g.click('.tabs >> text=全部'); g.wait_for_timeout(400)
     if not g.locator('.detail').count(): g.click('.book >> nth=0')
@@ -199,7 +209,8 @@ def test_app(browser, readmoo_file):
     g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
     g.goto(URL + '/?book=w3'); g.wait_for_selector('.page dl'); g.click('.page .card >> text=刪除'); g.wait_for_selector('.page', state='detached')
     ok('詳細資料：刪掉最後一個版本後關閉', sent[-1][:2] == ('DELETE', '/books/b4') and 'book=' not in g.url)
-    g.click('nav >> text=藏書')
+    g.click('nav >> text=藏書'); g.wait_for_selector('.shelf > li'); ok('標籤：清單上看得到', '#科幻' in g.locator('.book >> nth=0').inner_text())
+    g.click('text=篩選'); g.select_option('.filters label:has-text("標籤") select', '散文'); g.wait_for_timeout(500); ok('標籤：篩選', 'tag=' + quote('散文') in queries[-1]); g.click('text=清除篩選'); g.wait_for_timeout(500); g.click('text=篩選 >> nth=0')
 
     g.click('.segment >> text=系列'); g.wait_for_selector('.folds > li')
     top = lambda: g.locator('main > .folds > li > .book .title').all_inner_texts()
@@ -249,10 +260,19 @@ def test_app(browser, readmoo_file):
     ok('整理：主系列的選項', g.locator('.names .check').all_inner_texts() == ['大宇宙', '星海系列', '山徑系列', '其他，自行輸入'], g.locator('.names .check').all_inner_texts())
     g.click('.names >> text=山徑系列'); g.click('.sheet .primary'); g.wait_for_selector('.sheet', state='detached')
     ok('整理：設定主系列', sent[-1] == ('POST', '/series/group', dict(ids=['s1', 's3'], mainName='山徑系列')), sent[-1])
+    g.click('.checks label:has-text("星海系列")'); g.click('.checks label:has-text("山徑系列")'); g.click('.sheet >> text=合併成一個'); shot('14-合併系列')
+    ok('整理：合併只列勾選的名稱', g.locator('.names .check').all_inner_texts() == ['星海系列', '山徑系列', '其他，自行輸入'], g.locator('.names .check').all_inner_texts())
+    g.click('.names >> text=山徑系列'); g.click('.sheet .primary'); g.wait_for_selector('.sheet', state='detached')
+    ok('整理：合併系列', sent[-1] == ('POST', '/series/merge', dict(ids=['s1', 's3'], name='山徑系列')), sent[-1])
+    g.click('[aria-label="編輯 山徑系列"]'); g.wait_for_selector('.page'); g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
     g.click('.entries button:has-text("星海系列")'); ok('整理：上層系列不能選自己', g.locator('.page select option').all_inner_texts() == ['沒有', '空的系列', '山徑系列', '大宇宙'], g.locator('.page select option').all_inner_texts())
     g.fill('.page input[type=search]', '大宇宙'); ok('整理：不能把自己的上層加到底下', g.locator('.page [aria-label^="加入 "]').count() == 0)
-    g.select_option('.page select', 's3'); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
-    ok('整理：編輯系列', sent[-1] == ('PUT', '/series/s1', dict(name='星海系列', add=[], remove=[], parentId='s3')), sent[-1])
+    g.click('.page [aria-label="移除 星海舊名"]'); g.select_option('.page select', 's3'); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
+    ok('整理：編輯系列', sent[-1] == ('PUT', '/series/s1', dict(name='星海系列', add=[], remove=[], parentId='s3', removeAliases=['星海舊名'])), sent[-1])
+
+    g.click('.segment >> text=標籤'); g.click('.entries button:has-text("散文")'); g.fill('.page form input', '科幻'); ok('標籤：改成現有名稱時提醒會合併', g.locator('.page .notice').count() == 1); shot('15-標籤')
+    g.click('.page .primary'); g.wait_for_selector('.page', state='detached'); ok('標籤：改名', sent[-1] == ('POST', '/tags/rename', dict(name='散文', newName='科幻')))
+    g.click('.entries button:has-text("科幻")'); g.click('.page >> text=刪除標籤'); g.wait_for_selector('.page', state='detached'); ok('標籤：刪除', sent[-1] == ('POST', '/tags/rename', dict(name='科幻', newName=None)))
 
     g.goto(URL + '/import'); g.set_input_files('input[type=file]', str(TMP / 'cam.png')); g.wait_for_selector('[role=alert]')
     g.set_input_files('input[type=file]', str(readmoo_file)); g.wait_for_selector('.card'); g.click('.card .primary'); g.wait_for_selector('text=匯入完成')
@@ -279,6 +299,8 @@ def test_app(browser, readmoo_file):
         g.goto(URL + path); g.wait_for_selector(open_page)
         if path == '/names': g.click(open_page)
         g.wait_for_selector('.page'); width = g.evaluate("document.querySelector('.page').scrollWidth"); ok(f'320px 全頁畫面不會橫向捲動 {path}', width == 320, width)
+    g.goto(URL + '/?book=w1'); g.click('.page .card >> nth=0 >> text=編輯'); g.wait_for_selector('.page .card form'); width = g.evaluate("document.querySelector('.page').scrollWidth"); ok('320px 編輯書不會橫向捲動', width == 320, width); shot('16-窄畫面編輯')
+    g.goto(URL + '/names'); g.click('.segment >> text=系列'); g.wait_for_selector('.checks li'); width = g.evaluate('document.documentElement.scrollWidth'); ok('320px 整理系列不會橫向捲動', width == 320, width); shot('17-窄畫面整理')
     ok('沒有主控台錯誤', errors == [], errors or ''); ok('沒有連到外部網站', external == [], external or '')
 
 

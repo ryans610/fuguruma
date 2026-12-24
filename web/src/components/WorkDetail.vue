@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api, ApiError, groupLabel, messageOf, statusLabel, type EditionDetail, type Status, type WorkDetail } from '../api'
+import BookEdit from './BookEdit.vue'
 import FullPage from './FullPage.vue'
+import TagEditor from './TagEditor.vue'
 
 const props = defineProps<{ id: string }>()
 const emit = defineEmits<{ close: []; changed: []; search: [text: string] }>()
 const work = ref<WorkDetail | null>(null)
 const error = ref('')
 const busy = ref(false)
+const editing = ref('')
 
 async function load() {
   try { work.value = await api.work(props.id) } catch (e) { error.value = e instanceof ApiError && e.status === 404 ? '找不到這本書，可能已經刪除。' : messageOf(e) }
@@ -19,11 +22,11 @@ const roleLabel = (role: string) => (role === '著' ? '作者' : role === '譯' 
 const credits = (e: EditionDetail) => [...new Set(e.authors.map((a) => a.role))].map((role) => ({ role, people: e.authors.filter((a) => a.role === role) }))
 const kind = (k: string) => (k === 'ebook' ? '電子書' : '紙本')
 
-async function setStatus(s: Status) {
+async function setStatus(s: Status, finishedOn?: string) {
   const w = work.value!, before = w.status
   w.status = s
   error.value = ''
-  try { await api.setStatus(w.workId, s); await load(); emit('changed') } catch (e) { w.status = before; error.value = messageOf(e) }
+  try { await api.setStatus(w.workId, s, finishedOn); await load(); emit('changed') } catch (e) { w.status = before; error.value = messageOf(e) }
 }
 async function act(run: () => Promise<void>, last = false) {
   busy.value = true
@@ -44,8 +47,11 @@ function remove(e: EditionDetail) {
       <div class="segment three" role="radiogroup" aria-label="閱讀狀態">
         <label v-for="(label, s) in statusLabel" :key="s"><input type="radio" name="detail-status" :checked="work.status === s" @change="setStatus(s)" />{{ label }}</label>
       </div>
-      <p v-if="work.finishedOn" class="sub">{{ work.finishedOn }} 讀完</p>
+      <label v-if="work.status === 'finished' && work.finishedOn" class="done">讀完的日期<input type="date" :value="work.finishedOn" required @change="($event.target as HTMLInputElement).value && setStatus('finished', ($event.target as HTMLInputElement).value)" /></label>
+      <TagEditor :tags="work.tags" :busy="busy" @change="(tags) => act(() => api.setTags(id, tags))" @search="emit('search', $event)" />
       <section v-for="e in work.editions" :key="e.id" class="card">
+        <BookEdit v-if="editing === e.id" :edition="e" @cancel="editing = ''" @saved="editing = ''; act(async () => {})" />
+        <template v-else>
         <h2>{{ e.title }}</h2>
         <dl>
           <template v-for="c in credits(e)" :key="c.role">
@@ -78,10 +84,12 @@ function remove(e: EditionDetail) {
           <dd><span v-for="(c, i) in e.copies" :key="i">{{ [kind(c.kind), c.platform || c.location].filter(Boolean).join('・') }}</span></dd>
           <template v-if="e.note"><dt>備註</dt><dd>{{ e.note }}</dd></template>
         </dl>
-        <div class="row">
+        <div class="row wrap">
+          <button @click="editing = e.id">編輯</button>
           <button v-if="work.editions.length > 1" :disabled="busy" @click="act(() => api.splitBook(e.id))">拆開</button>
           <button class="danger" :disabled="busy" @click="remove(e)">{{ work.editions.length > 1 ? '刪除這個版本' : '刪除' }}</button>
         </div>
+        </template>
       </section>
     </template>
   </FullPage>

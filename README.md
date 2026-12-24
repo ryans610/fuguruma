@@ -35,7 +35,7 @@ cd web && npm ci && npm run build
 
 ### 2. Neon
 
-Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sql`, `db/002_app_role.sql` (replace the password in it first, and do not commit that change), `db/003_reading_and_editions.sql` and `db/004_series_tree.sql`, in that order. Then add yourself to the allowlist:
+Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sql`, `db/002_app_role.sql` (replace the password in it first, and do not commit that change), `db/003_reading_and_editions.sql`, `db/004_series_tree.sql` and `db/005_tags_and_series_merge.sql`, in that order. Then add yourself to the allowlist:
 
 ```sql
 insert into app_user (email, is_admin) values ('<your Gmail, lowercase>', true);
