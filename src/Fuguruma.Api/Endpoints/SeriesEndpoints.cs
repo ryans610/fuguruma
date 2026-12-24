@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fuguruma.Api.Endpoints;
 
-/// <summary>MainName 是空的：移出主系列。</summary>
+/// <summary>MainName 是空的：移出主系列。有給就只當名稱用，和勾選的系列同名也沒有關係。</summary>
 public sealed record SeriesGroupInput(Guid[] Ids, string? MainName);
 /// <summary>Add、Remove 是直接底下的系列。</summary>
 public sealed record SeriesInput(string? Name, Guid? ParentId, Guid[]? Add, Guid[]? Remove, string[]? RemoveAliases);
@@ -15,6 +15,7 @@ public sealed class SeriesRow
     public Guid Id { get; set; }
     public string Name { get; set; } = "";
     public Guid? ParentId { get; set; }
+    public bool IsMain { get; set; }
     public long Count { get; set; }
     public long Own { get; set; }
     /// <summary>合併進來的舊名稱。</summary>
@@ -36,15 +37,17 @@ public static class SeriesEndpoints
                 foreach (var s in picked) s.ParentId = null;
             else
             {
-                var main = all.Values.FirstOrDefault(s => s.Name == name);
-                if (main is null) { db.Series.Add(main = new Series { Name = name }); all[main.Id] = main; }
-                if (picked.All(s => s == main)) return Results.Problem("除了主系列，還要再選至少一個系列", statusCode: 400);
+                var main = all.Values.FirstOrDefault(s => s.IsMain && s.Name == name);
+                if (picked.All(s => s == main || (main is null && s.Name == name))) return Results.Problem("除了主系列，還要再選至少一個系列", statusCode: 400);
+                if (all.Values.FirstOrDefault(s => !s.IsMain && s.Name == name) is { } same) main = await MainAsync(db, all, same, ct);
+                else if (main is null) { db.Series.Add(main = new Series { Name = name, IsMain = true }); all[main.Id] = main; }
                 foreach (var s in picked.Where(s => s != main))
                 {
                     if (IsAbove(all, s, main)) main.ParentId = s.ParentId;   // 上下對調：主系列先移到原本上層的位置
                     s.ParentId = main.Id;
                 }
             }
+            RemoveEmpty(db, all);
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
@@ -67,18 +70,48 @@ public static class SeriesEndpoints
             var all = await db.Series.ToDictionaryAsync(s => s.Id, ct);
             if (!all.TryGetValue(id, out var series)) return Results.NotFound();
             if (r.ParentId is { } parent && !all.ContainsKey(parent)) return Results.Problem("找不到上層系列", statusCode: 400);
-            if (all.Values.Any(s => s.Name == name && s != series)) return Results.Problem($"已經有「{name}」這個系列", statusCode: 409);
+            if (r.ParentId == id) return Results.Problem("上層系列不能同時在底下", statusCode: 400);
+            if (all.Values.Any(s => s.Name == name && s.IsMain == series.IsMain && s != series)) return Results.Problem($"已經有「{name}」這個系列", statusCode: 409);
             series.Name = name;
-            series.ParentId = r.ParentId;
+            if (r.ParentId != series.ParentId) series.ParentId = r.ParentId is { } p ? (await MainAsync(db, all, all[p], ct)).Id : null;
             foreach (var s in (r.Remove ?? []).Where(all.ContainsKey).Select(x => all[x]).Where(s => s.ParentId == id)) s.ParentId = null;
-            foreach (var s in (r.Add ?? []).Where(all.ContainsKey).Select(x => all[x])) s.ParentId = id;
+            var add = (r.Add ?? []).Where(all.ContainsKey).Select(x => all[x]).ToList();
+            var main = add.Count > 0 ? await MainAsync(db, all, series, ct) : series;
+            foreach (var s in add) s.ParentId = main.Id;
             var aliases = r.RemoveAliases ?? [];
             db.SeriesAliases.RemoveRange(await db.SeriesAliases.Where(a => a.SeriesId == id && aliases.Contains(a.Name)).ToListAsync(ct));
-            // 改動的關係都連著這個系列，所以繞成一圈的話一定會經過它
-            if (IsAbove(all, series, series)) return Results.Problem("上層系列不能同時在底下", statusCode: 400);
+            // 改動的關係都連著這個系列或它的主系列，所以繞成一圈的話一定會經過其中一個
+            if (IsAbove(all, series, series) || IsAbove(all, main, main)) return Results.Problem("上層系列不能同時在底下", statusCode: 400);
+            RemoveEmpty(db, all);
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
+    }
+
+    /// <summary>底下要放別的系列時用的主系列。有書的系列不會自己變成主系列，而是另外建立同名的，自己也放在底下。</summary>
+    private static async Task<Series> MainAsync(AppDb db, Dictionary<Guid, Series> all, Series s, CancellationToken ct)
+    {
+        if (s.IsMain) return s;
+        var main = all.Values.FirstOrDefault(m => m.IsMain && m.Name == s.Name);
+        if (main is null)
+        {
+            if (!await db.Books.AnyAsync(b => b.SeriesId == s.Id, ct)) { s.IsMain = true; return s; }
+            db.Series.Add(main = new Series { Name = s.Name, ParentId = s.ParentId, IsMain = true });
+            all[main.Id] = main;
+            s.ParentId = main.Id;
+        }
+        s.ParentId ??= main.Id;
+        return main;
+    }
+
+    /// <summary>底下沒有系列的主系列就不留著。</summary>
+    private static void RemoveEmpty(AppDb db, Dictionary<Guid, Series> all)
+    {
+        while (all.Values.FirstOrDefault(m => m.IsMain && all.Values.All(s => s.ParentId != m.Id)) is { } empty)
+        {
+            all.Remove(empty.Id);
+            db.Series.Remove(empty);
+        }
     }
 
     private static bool IsAbove(Dictionary<Guid, Series> all, Series upper, Series lower)

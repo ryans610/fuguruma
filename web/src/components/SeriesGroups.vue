@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { api, messageOf, type Edit, type SeriesRow } from '../api'
-import { flatten } from '../seriesTree'
+import { flatten, labels } from '../seriesTree'
 import { mayLeave } from '../unsaved'
 import DockHint from './DockHint.vue'
 import GroupEditor from './GroupEditor.vue'
@@ -30,8 +30,9 @@ const byId = computed(() => new Map(all.value.map((s) => [s.id, s])))
 const childrenOf = (id: string) => all.value.filter((s) => s.parentId === id)
 const upper = (s: SeriesRow) => (s.parentId ? byId.value.get(s.parentId)?.name : undefined)
 const below = (id: string): SeriesRow[] => childrenOf(id).flatMap((s) => [s, ...below(s.id)])
-/** 有上下層關係的系列，照層次攤平。主系列有直接屬於自己的書時，底下也列出同名的一項 */
+/** 有上下層關係的系列，照層次攤平 */
 const tree = computed(() => flatten(all.value, all.value.filter((s) => !s.parentId && childrenOf(s.id).length)))
+const label = computed(() => labels(all.value))
 const usable = computed(() => all.value.filter((s) => s.count))
 const shown = computed(() => { const q = filter.value.trim().toLowerCase(); return usable.value.filter((s) => !q || s.name.toLowerCase().includes(q) || upper(s)?.toLowerCase().includes(q) || s.aliases.some((a) => a.toLowerCase().includes(q))) })
 const choices = computed(() => { const p = [...picked].map((id) => byId.value.get(id)!); return [...new Set([...(mode.value === 'main' ? p.map(upper) : []), ...p.map((s) => s.name)])].filter((x) => x !== undefined) })
@@ -57,7 +58,7 @@ function tick(e: MouseEvent) { if (editing.value) { if (mayLeave()) editing.valu
 function edit(s: SeriesRow) { if (!mayLeave()) return; dropped.clear(); parent.value = s.parentId ?? ''; editing.value = s }
 const members = computed(() => (editing.value ? childrenOf(editing.value.id) : []))
 /** 不能選自己和底下的當上層，也不能把自己的上層加進來，否則會繞成一圈 */
-const parents = computed(() => { const s = editing.value; if (!s) return []; const no = new Set([s.id, ...below(s.id).map((x) => x.id)]); return all.value.filter((x) => !no.has(x.id)) })
+const parents = computed(() => { const s = editing.value; if (!s) return []; const no = new Set([s.id, ...below(s.id).map((x) => x.id)]); const mains = new Set(all.value.filter((x) => x.isMain).map((x) => x.name)); return all.value.filter((x) => !no.has(x.id) && (x.isMain || !mains.has(x.name))) })
 const candidates = computed(() => {
   const no = new Set([editing.value?.id, ...members.value.map((m) => m.id)])
   for (let at = parent.value; at && !no.has(at); at = byId.value.get(at)?.parentId ?? '') no.add(at)
@@ -67,13 +68,13 @@ const save = (e: Edit) => api.editSeries(editing.value!.id, { ...e, parentId: pa
 </script>
 
 <template>
-  <p class="hint">勾選相關的系列，放在同一個主系列底下，或合併成一個系列。主系列也可以再放進另一個主系列。</p>
+  <p class="hint">勾選相關的系列，放在同一個主系列底下，或合併成一個系列。主系列的名稱可以和底下的系列相同，也可以再放進另一個主系列。</p>
   <p v-if="error" role="alert">{{ error }}</p>
   <section v-if="tree.length">
     <h2>主系列</h2>
     <ul class="plain entries">
-      <li v-for="{ key, s, depth, count } in tree" :key="key" :style="{ paddingInlineStart: `${Math.min(depth, 6) * 1.25}rem` }">
-        <button :aria-current="editing?.id === s.id ? 'true' : undefined" @click="edit(s)"><strong v-if="!depth">{{ s.name }}</strong><span v-else>{{ s.name }}</span><span class="sub">{{ count }} 本</span></button>
+      <li v-for="{ s, depth } in tree" :key="s.id" :style="{ paddingInlineStart: `${Math.min(depth, 6) * 1.25}rem` }">
+        <button :aria-current="editing?.id === s.id ? 'true' : undefined" @click="edit(s)"><strong v-if="!depth">{{ s.name }}</strong><span v-else>{{ s.name }}</span><span class="sub">{{ s.count }} 本</span></button>
       </li>
     </ul>
   </section>
@@ -82,8 +83,8 @@ const save = (e: Edit) => api.editSeries(editing.value!.id, { ...e, parentId: pa
     <SearchBox v-model="filter" label="找系列" />
     <ul class="plain checks">
       <li v-for="s in shown" :key="s.id">
-        <label><input type="checkbox" :checked="picked.has(s.id)" @click="tick" @change="toggle(s)" /><span>{{ s.name }}</span><span v-if="upper(s)" class="sub">→ {{ upper(s) }}</span></label>
-        <button class="quiet" :aria-label="`編輯 ${s.name}`" @click="edit(s)">編輯</button>
+        <label><input type="checkbox" :checked="picked.has(s.id)" @click="tick" @change="toggle(s)" /><span>{{ s.name }}</span><span v-if="s.isMain" class="sub">主系列</span><span v-if="upper(s)" class="sub">→ {{ upper(s) }}</span></label>
+        <button class="quiet" :aria-label="`編輯 ${label(s)}`" @click="edit(s)">編輯</button>
       </li>
     </ul>
     <p v-if="loaded && !usable.length" class="empty">還沒有任何系列。</p>
@@ -94,14 +95,14 @@ const save = (e: Edit) => api.editSeries(editing.value!.id, { ...e, parentId: pa
       <label><input v-model="mode" type="radio" value="main" />設主系列</label>
       <label><input v-model="mode" type="radio" value="merge" />合併成一個</label>
     </div>
-    <NamePicker v-model="goal" :label="mode === 'merge' ? `這 ${picked.size} 個系列合併後的名稱` : `這 ${picked.size} 個系列的主系列`" :options="choices" :suggestions="all.map((s) => s.name)" />
+    <NamePicker v-model="goal" :label="mode === 'merge' ? `這 ${picked.size} 個系列合併後的名稱` : `這 ${picked.size} 個系列的主系列`" :options="choices" :suggestions="[...new Set(all.map((s) => s.name))]" />
     <div class="row actions">
       <button v-if="mode === 'main'" type="button" :disabled="busy" @click="group(true)">移出主系列</button>
       <button class="primary grow" :disabled="busy">{{ mode === 'merge' ? '合併系列' : '設定主系列' }}</button>
     </div>
   </form>
   <DockHint v-else-if="!editing"><p>勾選系列來設定主系列或合併，或點一個系列來編輯。</p></DockHint>
-  <GroupEditor v-if="editing" :key="editing.id" :touched="parent !== (editing.parentId ?? '') || dropped.size > 0" title="編輯系列" :name="editing.name" name-label="系列名稱" :members="members" :fixed="members.length && editing.own ? { name: editing.name, note: `直接屬於這裡的 ${editing.own} 本` } : undefined" member-label="底下的系列" :candidates="candidates" :save="save"
+  <GroupEditor v-if="editing" :key="editing.id" :touched="parent !== (editing.parentId ?? '') || dropped.size > 0" title="編輯系列" :name="editing.name" name-label="系列名稱" :members="members" member-label="底下的系列" :candidates="candidates" :save="save"
     @close="editing = null" @saved="editing = null; load()">
     <label>上層系列<select v-model="parent"><option value="">沒有</option><option v-for="p in parents" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
     <section v-if="editing.aliases.length">

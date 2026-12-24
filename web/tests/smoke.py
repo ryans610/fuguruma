@@ -73,8 +73,8 @@ AUTHORS = dict(names=[dict(id='a1', name='筆名甲', personId='p1', isOverride=
 PUBLISHERS = dict(names=[dict(id='n1', name='青空文化', publisherId='u1', isOverride=False), dict(id='n2', name='青空出版', publisherId='u1', isOverride=False),
                          dict(id='n3', name='綠野書房', publisherId='u2', isOverride=False), dict(id='n4', name='山海社', publisherId=None, isOverride=False)],
                   targets=[dict(id='u1', name='青空文化', groupId='g1'), dict(id='u2', name='綠野書房', groupId='g1')], groups=[dict(id='g1', name='大集團'), dict(id='g2', name='沒人用')])
-SERIES = [dict(id='s1', name='星海系列', parentId='s4', count=2, own=2, aliases=['星海舊名']), dict(id='s2', name='空的系列', parentId=None, count=0, own=0, aliases=[]),
-          dict(id='s3', name='山徑系列', parentId=None, count=1, own=1, aliases=[]), dict(id='s4', name='大宇宙', parentId=None, count=3, own=1, aliases=[])]
+SERIES = [dict(id='s5', name='大宇宙', parentId='s4', isMain=False, count=1, aliases=[]), dict(id='s1', name='星海系列', parentId='s4', isMain=False, count=2, aliases=['星海舊名']), dict(id='s2', name='空的系列', parentId=None, isMain=False, count=0, aliases=[]),
+          dict(id='s3', name='山徑系列', parentId=None, isMain=False, count=1, aliases=[]), dict(id='s4', name='大宇宙', parentId=None, isMain=True, count=3, aliases=[])]
 PREQUEL = work('w4', '大宇宙前傳', '筆名甲', '大宇宙', None, 'unread', 'ebook', [edition('b5', '大宇宙前傳', 'ebook', 'Readmoo 讀墨', '青空文化')])
 sent = []
 queries = []
@@ -99,7 +99,7 @@ def api(route):
                                        publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館')))
     if path.startswith('/books?'):
         found = [w for w in WORKS if ('status=' not in path or f"status={w['status']}" in path) and ('series=' not in path or ('series=s1' in path and w['series']))]
-        if 'series=s4' in path:
+        if 'series=s5' in path:
             found = [PREQUEL]
         queries.append(path)
         return route.fulfill(json=dict(total=len(found), items=found))
@@ -207,8 +207,8 @@ def test_wide(browser):
     # 系列：左邊選，右邊列書
     g.goto(URL + '/?view=series'); g.wait_for_selector('.tree button')
     ok('寬：系列樹含同名的一項', g.locator('.tree button').all_inner_texts() == ['山徑系列\n1', '大宇宙\n3', '大宇宙\n1', '星海系列\n2'], g.locator('.tree button').all_inner_texts())
-    g.click('.tree button >> nth=1'); g.wait_for_timeout(200); ok('寬：選主系列列出底下全部', 'series=s4' in queries[-1] and 'direct' not in queries[-1], queries[-1])
-    g.click('.tree button >> nth=2'); g.wait_for_timeout(200); ok('寬：選同名的只列直接屬於它的', 'series=s4' in queries[-1] and 'direct=true' in queries[-1], queries[-1])
+    g.click('.tree button >> nth=1'); g.wait_for_timeout(200); ok('寬：選主系列列出底下全部', 'series=s4' in queries[-1], queries[-1])
+    g.click('.tree button >> nth=2'); g.wait_for_timeout(200); ok('寬：同名的系列是另外一個', 'series=s5' in queries[-1], queries[-1])
     g.click('.tree button >> nth=3'); g.wait_for_selector('.browser .work >> nth=1'); g.click('.browser .work >> nth=1'); g.wait_for_selector('.page dl'); shot('25-寬系列')
     ok('寬：系列、書、詳細資料三欄並排', box('.tree')['x'] < box('.browser .work')['x'] < box('.page')['x'] and box('.browser .work')['y'] < 400)
     g.fill('main input[type=search]', '星海'); g.wait_for_timeout(200); ok('寬：搜尋系列', g.locator('.tree button').all_inner_texts() == ['星海系列\n2'])
@@ -328,9 +328,9 @@ def test_app(browser, readmoo_file):
     ok('系列：主系列底下也列出同名的系列', [t.split('\n')[0] for t in inner] == ['大宇宙', '星海系列'] and '1 本' in inner[0] and '底下有' not in inner[0], inner)
     ok('系列：同名的也算在底下的數量', '底下有 2 個系列' in g.locator('.book:has-text("大宇宙") >> nth=0').inner_text())
     g.click('.folds .folds .book:has-text("大宇宙")'); g.wait_for_selector('.folds .folds .shelf li')
-    ok('系列：同名系列只列直接屬於它的書', g.locator('.folds .folds .shelf .title').all_inner_texts() == ['大宇宙前傳'] and 'series=s4' in queries[-1] and 'direct=true' in queries[-1], queries[-1])
+    ok('系列：同名系列只列直接屬於它的書', g.locator('.folds .folds .shelf .title').all_inner_texts() == ['大宇宙前傳'] and 'series=s5' in queries[-1], queries[-1])
     g.click('.folds .folds .book:has-text("星海系列")'); g.wait_for_selector('.folds .folds .shelf li'); g.wait_for_timeout(200); shot('6-系列')
-    ok('系列：展開兩層後列出裡面的書', g.locator('.folds .folds .shelf .title').count() == 2 and 'direct=true' in queries[-1])
+    ok('系列：展開兩層後列出裡面的書', g.locator('.folds .folds .shelf .title').count() == 2 and 'series=s1' in queries[-1])
     g.click('.folds .folds .shelf .book >> nth=0'); g.click('.detail >> text=閱讀中'); g.wait_for_timeout(100)
     ok('系列：展開後也能改閱讀狀態', sent[-1] == ('PUT', '/works/w1/status', dict(status='reading')))
     g.click('.detail >> text=詳細資料'); g.wait_for_selector('.page dl'); g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
@@ -379,9 +379,9 @@ def test_app(browser, readmoo_file):
     g.click('.names >> text=山徑系列'); g.click('.sheet .primary'); g.wait_for_selector('.sheet', state='detached')
     ok('整理：合併系列', sent[-1] == ('POST', '/series/merge', dict(ids=['s1', 's3'], name='山徑系列')), sent[-1])
     g.click('[aria-label="編輯 山徑系列"]'); g.wait_for_selector('.page'); g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
-    g.click('.entries button >> nth=1'); ok('整理：編輯主系列時也列出同名的，但不能移出', g.locator('.page .pick li').all_inner_texts()[0] == '大宇宙 直接屬於這裡的 1 本', g.locator('.page .pick li').all_inner_texts()); shot('18-編輯主系列'); g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
+    g.click('.entries button >> nth=0'); ok('整理：同名的系列和其他的一樣，可以移出', [t.split() for t in g.locator('.page .pick li').all_inner_texts()] == [['大宇宙', '移出'], ['星海系列', '移出']], g.locator('.page .pick li').all_inner_texts()); shot('18-編輯主系列'); g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
     g.click('.entries button:has-text("星海系列")'); ok('整理：上層系列不能選自己', g.locator('.page select option').all_inner_texts() == ['沒有', '空的系列', '山徑系列', '大宇宙'], g.locator('.page select option').all_inner_texts())
-    g.fill('.page input[type=search]', '大宇宙'); ok('整理：不能把自己的上層加到底下', g.locator('.page [aria-label^="加入 "]').count() == 0)
+    g.fill('.page input[type=search]', '大宇宙'); found = g.locator('.page li:has([aria-label^="加入 "])').all_inner_texts(); ok('整理：不能把自己的上層加到底下，同名的系列可以', len(found) == 1 and '目前在「大宇宙」底下' in found[0], found)
     g.click('.page [aria-label="移除 星海舊名"]'); g.select_option('.page select', 's3'); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
     ok('整理：編輯系列', sent[-1] == ('PUT', '/series/s1', dict(name='星海系列', add=[], remove=[], parentId='s3', removeAliases=['星海舊名'])), sent[-1])
 

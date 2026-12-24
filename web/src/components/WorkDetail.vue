@@ -80,7 +80,7 @@ function remove(e: EditionDetail) {
           <template v-if="e.series.length">
             <dt>系列</dt>
             <dd>
-              <template v-for="(s, i) in e.series" :key="s"><span v-if="i" aria-hidden="true">›</span><button class="link" @click="emit('search', s)">{{ s }}</button></template>
+              <template v-for="(s, i) in e.series.filter((x, n, a) => x !== a[n - 1])" :key="i"><span v-if="i" aria-hidden="true">›</span><button class="link" @click="emit('search', s)">{{ s }}</button></template>
               <span v-if="e.seriesNo !== null">第 {{ e.seriesNo }} 集</span>
             </dd>
           </template>

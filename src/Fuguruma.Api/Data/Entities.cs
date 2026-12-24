@@ -65,6 +65,8 @@ public sealed class Series : IOwned
     public required string Name { get; set; }
     /// <summary>上層系列，可以有很多層。</summary>
     public Guid? ParentId { get; set; }
+    /// <summary>主系列只用來分組，不直接放書。可以和一個系列同名，彼此沒有關聯。</summary>
+    public bool IsMain { get; set; }
 }
 
 /// <summary>合併掉的系列名稱，之後匯入或新增時會歸到合併後的系列。</summary>

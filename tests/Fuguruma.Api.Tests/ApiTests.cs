@@ -217,42 +217,64 @@ public sealed class ApiTests(ApiFixture api)
     {
         var u = await api.UserAsync();
         foreach (var name in new[] { "本傳", "外傳", "短篇", "無關" }) await u.Post("/api/books", Book(name + "一", series: name));
-        async Task<Guid> S(string name) => Id(Named(await u.Get("/api/series"), name), "id");
-        async Task<Guid?> Parent(string name) => Named(await u.Get("/api/series"), name).GetProperty("parentId") is { ValueKind: JsonValueKind.String } p ? p.GetGuid() : null;
+        async Task<JsonElement?> Find(string name, bool main) => (await u.Get("/api/series")).EnumerateArray()
+            .Where(s => s.GetProperty("name").GetString() == name && s.GetProperty("isMain").GetBoolean() == main).Select(s => (JsonElement?)s).SingleOrDefault();
+        async Task<Guid> S(string name) => Id((await Find(name, false))!.Value, "id");
+        async Task<Guid> M(string name) => Id((await Find(name, true))!.Value, "id");
+        async Task<Guid?> Parent(string name, bool main = false) => (await Find(name, main))!.Value.GetProperty("parentId") is { ValueKind: JsonValueKind.String } p ? p.GetGuid() : null;
         async Task<string[]> Books(string query) => [.. Titles(await u.Get("/api/books?" + query)).Order(StringComparer.Ordinal)];
         Task<HttpStatusCode> Group(string? main, params Guid[] ids) => u.Status(HttpMethod.Post, "/api/series/group", new { ids, mainName = main });
 
-        // 本傳是外傳的主系列，再一起放進新建立的「宇宙」
+        // 選其中一個當名稱，和自行輸入一樣：另外建立主系列，勾選的都放在底下。再一起放進新建立的「宇宙」
         Assert.Equal(HttpStatusCode.NoContent, await Group("本傳", await S("本傳"), await S("外傳")));
-        Assert.Equal(HttpStatusCode.NoContent, await Group("宇宙", await S("本傳"), await S("短篇")));
-        Assert.Equal(await S("本傳"), await Parent("外傳"));
-        Assert.Equal(await S("宇宙"), await Parent("本傳"));
+        Assert.Equal(HttpStatusCode.NoContent, await Group("宇宙", await M("本傳"), await S("短篇")));
+        Assert.Equal((await M("本傳"), await M("本傳")), (await Parent("外傳"), await Parent("本傳")));
+        Assert.Equal(await M("宇宙"), await Parent("本傳", main: true));
         var top = Named(await u.Get("/api/series"), "宇宙");
         Assert.Equal((3, 0), (top.GetProperty("count").GetInt32(), top.GetProperty("own").GetInt32()));
-        Assert.Equal(["外傳一", "本傳一", "短篇一"], await Books($"series={await S("宇宙")}"));
-        Assert.Equal(["外傳一", "本傳一"], await Books($"series={await S("本傳")}"));
+        Assert.Equal(["外傳一", "本傳一", "短篇一"], await Books($"series={await M("宇宙")}"));
+        Assert.Equal(["外傳一", "本傳一"], await Books($"series={await M("本傳")}"));
         Assert.Equal(["本傳一"], await Books($"series={await S("本傳")}&direct=true"));
         Assert.Equal(["外傳一", "本傳一", "短篇一"], await Books($"q={Uri.EscapeDataString("宇宙")}"));
 
-        // 改選底下的當主系列：上下對調，不會繞成一圈
-        Assert.Equal(HttpStatusCode.NoContent, await Group("外傳", await S("本傳"), await S("外傳")));
-        Assert.Equal(await S("外傳"), await Parent("本傳"));
-        Assert.Equal(await S("宇宙"), await Parent("外傳"));
+        // 改用底下的名稱：上下對調，不會繞成一圈
+        Assert.Equal(HttpStatusCode.NoContent, await Group("外傳", await M("本傳"), await S("外傳")));
+        Assert.Equal((await M("外傳"), await M("外傳")), (await Parent("外傳"), await Parent("本傳", main: true)));
+        Assert.Equal((await M("本傳"), await M("宇宙")), (await Parent("本傳"), await Parent("外傳", main: true)));
 
         // 編輯
-        async Task<HttpStatusCode> Edit(string name, object body) => await u.Status(HttpMethod.Put, $"/api/series/{await S(name)}", body);
-        Assert.Equal(HttpStatusCode.BadRequest, await Edit("宇宙", new { name = "宇宙", parentId = await S("本傳") }));
-        Assert.Equal(HttpStatusCode.BadRequest, await Edit("本傳", new { name = "本傳", parentId = await S("外傳"), add = new[] { await S("宇宙") } }));
-        Assert.Equal(HttpStatusCode.BadRequest, await Edit("本傳", new { name = "本傳", parentId = Guid.NewGuid() }));
-        Assert.Equal(HttpStatusCode.Conflict, await Edit("本傳", new { name = "外傳" }));
-        Assert.Equal(await S("宇宙"), await Parent("外傳"));
-        Assert.Equal(HttpStatusCode.NoContent, await Edit("宇宙", new { name = "大宇宙", add = new[] { await S("無關") }, remove = new[] { await S("短篇") } }));
-        Assert.Equal(["外傳一", "本傳一", "無關一"], await Books($"series={await S("大宇宙")}"));
+        async Task<HttpStatusCode> Edit(Guid id, object body) => await u.Status(HttpMethod.Put, $"/api/series/{id}", body);
+        Assert.Equal(HttpStatusCode.BadRequest, await Edit(await M("宇宙"), new { name = "宇宙", parentId = await S("本傳") }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Edit(await S("本傳"), new { name = "本傳", parentId = await M("外傳"), add = new[] { await M("宇宙") } }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Edit(await S("無關"), new { name = "無關", parentId = await S("無關") }));
+        Assert.Equal(HttpStatusCode.BadRequest, await Edit(await S("本傳"), new { name = "本傳", parentId = Guid.NewGuid() }));
+        Assert.Equal(HttpStatusCode.Conflict, await Edit(await S("本傳"), new { name = "外傳", parentId = await M("本傳") }));
+        Assert.Equal(await M("宇宙"), await Parent("外傳", main: true));
+        Assert.Equal(HttpStatusCode.NoContent, await Edit(await M("宇宙"), new { name = "大宇宙", add = new[] { await S("無關") }, remove = new[] { await S("短篇") } }));
+        Assert.Equal(["外傳一", "本傳一", "無關一"], await Books($"series={await M("大宇宙")}"));
         Assert.Null(await Parent("短篇"));
 
-        Assert.Equal(HttpStatusCode.BadRequest, await Group("短篇", await S("短篇")));
-        Assert.Equal(HttpStatusCode.NoContent, await Group("", await S("外傳")));
-        Assert.Null(await Parent("外傳"));
+        // 主系列改名，不影響同名的系列；同名的也能移出。底下沒有系列的主系列就不留著
+        Assert.Equal(HttpStatusCode.NoContent, await Edit(await M("本傳"), new { name = "新名稱", parentId = await M("外傳") }));
+        Assert.Equal(await M("新名稱"), await Parent("本傳"));
+        Assert.Equal(HttpStatusCode.NoContent, await Edit(await M("外傳"), new { name = "外傳", parentId = await M("大宇宙"), remove = new[] { await S("外傳") } }));
+        Assert.Equal((null, await M("大宇宙")), (await Parent("外傳"), await Parent("外傳", main: true)));
+        Assert.Equal(HttpStatusCode.NoContent, await Group("", await S("本傳")));
+        Assert.Null(await Parent("本傳"));
+        Assert.Equal((null, null), (await Find("新名稱", true), await Find("外傳", true)));
+
+        // 在有書的系列底下加入別的，或選它當上層，也會另外建立同名的主系列
+        Assert.Equal(HttpStatusCode.NoContent, await Edit(await S("短篇"), new { name = "短篇", add = new[] { await S("外傳") } }));
+        Assert.Equal((await M("短篇"), await M("短篇")), (await Parent("短篇"), await Parent("外傳")));
+        Assert.Equal(HttpStatusCode.NoContent, await Edit(await M("短篇"), new { name = "短篇", parentId = await S("本傳") }));
+        Assert.Equal((await M("本傳"), await M("本傳")), (await Parent("短篇", main: true), await Parent("本傳")));
+
+        // 書寫的是主系列的名稱：另外建立同名的系列，放在主系列底下
+        await u.Post("/api/books", Book("大宇宙一", series: "大宇宙"));
+        Assert.Equal(await M("大宇宙"), await Parent("大宇宙"));
+
+        await u.Post("/api/books", Book("單獨一", series: "單獨"));
+        Assert.Equal(HttpStatusCode.BadRequest, await Group("單獨", await S("單獨")));
     }
 
     [Fact]
@@ -260,7 +282,9 @@ public sealed class ApiTests(ApiFixture api)
     {
         var u = await api.UserAsync();
         foreach (var name in new[] { "星海", "星海系列", "外傳" }) await u.Post("/api/books", Book(name + "一", series: name));
-        async Task<Guid> S(string name) => Id(Named(await u.Get("/api/series"), name), "id");
+        async Task<JsonElement> Row(string name, bool main = false) => (await u.Get("/api/series")).EnumerateArray()
+            .Single(s => s.GetProperty("name").GetString() == name && s.GetProperty("isMain").GetBoolean() == main);
+        async Task<Guid> S(string name) => Id(await Row(name), "id");
         Task<HttpStatusCode> Merge(string name, params Guid[] ids) => u.Status(HttpMethod.Post, "/api/series/merge", new { ids, name });
         await u.Post("/api/series/group", new { ids = new[] { await S("外傳") }, mainName = "星海系列" });
 
@@ -268,21 +292,26 @@ public sealed class ApiTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.BadRequest, await Merge("沒有的", await S("星海")));
         Assert.Equal(HttpStatusCode.BadRequest, await Merge(" ", await S("星海"), await S("星海系列")));
         Assert.Equal(HttpStatusCode.NoContent, await Merge("星海", await S("星海"), await S("星海系列")));
-        var merged = Named(await u.Get("/api/series"), "星海");
-        Assert.Equal((3, 2), (merged.GetProperty("count").GetInt32(), merged.GetProperty("own").GetInt32()));   // 底下的外傳跟著過來
+        var merged = await Row("星海");
+        Assert.Equal(2, merged.GetProperty("own").GetInt32());
         Assert.Equal(["星海系列"], merged.GetProperty("aliases").EnumerateArray().Select(a => a.GetString()!));
-        Assert.Equal(2, (await u.Get("/api/series")).GetArrayLength());
+        Assert.Equal(1, (await Row("星海系列", main: true)).GetProperty("count").GetInt32());   // 同名的主系列不受影響，底下還有外傳
 
         // 舊名稱會歸到合併後的系列，直到使用者拿掉
         await u.Post("/api/books", Book("星海二", series: "星海系列"));
-        Assert.Equal(3, Named(await u.Get("/api/series"), "星海").GetProperty("own").GetInt32());
+        Assert.Equal(3, (await Row("星海")).GetProperty("own").GetInt32());
         Assert.Equal(HttpStatusCode.NoContent, await u.Status(HttpMethod.Put, $"/api/series/{Id(merged, "id")}", new { name = "星海", removeAliases = new[] { "星海系列" } }));
         await u.Post("/api/books", Book("另一套", series: "星海系列"));
-        Assert.Equal(1, Named(await u.Get("/api/series"), "星海系列").GetProperty("own").GetInt32());
+        Assert.Equal(1, (await Row("星海系列")).GetProperty("own").GetInt32());
 
         // 只選一個，併到沒勾選的現有系列也可以
         Assert.Equal(HttpStatusCode.NoContent, await Merge("星海", await S("星海系列")));
-        Assert.Equal(4, Named(await u.Get("/api/series"), "星海").GetProperty("own").GetInt32());
+        Assert.Equal(4, (await Row("星海")).GetProperty("own").GetInt32());
+
+        // 選到主系列，底下的跟著過來
+        Assert.Equal(HttpStatusCode.NoContent, await Merge("星海", await S("星海"), Id(await Row("星海系列", main: true), "id")));
+        Assert.Equal((5, 0), ((await Row("星海", main: true)).GetProperty("count").GetInt32(), (await Row("星海", main: true)).GetProperty("own").GetInt32()));
+        Assert.Equal(3, (await u.Get("/api/series")).GetArrayLength());
     }
 
     [Fact]

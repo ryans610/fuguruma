@@ -10,6 +10,7 @@ import SeriesShelf from '../components/SeriesShelf.vue'
 import WorkDetail from '../components/WorkDetail.vue'
 import WorkShelf from '../components/WorkShelf.vue'
 import { covers, desk, setCovers, size } from '../layout'
+import { labels } from '../seriesTree'
 
 const route = useRoute()
 const router = useRouter()
@@ -70,6 +71,7 @@ const view = (series: boolean) => router.replace({ query: { ...route.query, view
 onMounted(() => { load(); loadOptions().catch((e) => { if (bySeries.value) error.value = messageOf(e) }) })
 // 平常只列最上層，搜尋時每一層都找
 const seriesShown = computed(() => { const q = seriesQ.value.trim().toLowerCase(); return options.series.filter((s) => (q ? [s.name, ...s.aliases].some((n) => n.toLowerCase().includes(q)) : !s.parentId)) })
+const seriesLabel = computed(() => labels(options.series))
 
 const filterLabels = { person: '作者', publisher: '出版社', group: '集團', series: '系列', tag: '標籤' } as const
 const active = () => [f.person, f.publisher, f.group, f.series, f.tag, f.kind].filter(Boolean).length
@@ -144,7 +146,7 @@ function search(q: string) {
       </div>
       <section v-if="showFilters || size === 'wide'" class="filters">
         <label v-for="(label, key) in filterLabels" :key="key">{{ label }}
-          <select v-model="f[key]"><option value="">全部</option><option v-for="o in options[key]" :key="o.id" :value="o.id">{{ o.name }}</option></select>
+          <select v-model="f[key]"><option value="">全部</option><option v-for="o in options[key]" :key="o.id" :value="o.id">{{ key === 'series' ? seriesLabel(o as SeriesRow) : o.name }}</option></select>
         </label>
         <label>版本<select v-model="f.kind"><option value="">全部</option><option value="paper">紙本</option><option value="ebook">電子書</option></select></label>
         <button v-if="active()" class="quiet" @click="clear">清除篩選</button>

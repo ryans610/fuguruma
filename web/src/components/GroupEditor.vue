@@ -13,8 +13,6 @@ const props = defineProps<{
   /** 有給就從裡面挑名稱，沒給就直接輸入 */
   options?: string[]
   members: Named[]; memberLabel: string
-  /** 一定在裡面、不能移出的一項 */
-  fixed?: { name: string; note: string }
   candidates: (Named & { sub?: string })[]
   save: (e: Edit) => Promise<void>
   /** slot 裡的欄位有沒有改過 */
@@ -58,7 +56,6 @@ function dissolve() {
       <section>
         <h2>{{ memberLabel }}</h2>
         <ul class="plain pick">
-          <li v-if="fixed"><span>{{ fixed.name }} <span class="sub">{{ fixed.note }}</span></span></li>
           <li v-for="m in members" :key="m.id"><span :class="{ gone: removed.has(m.id) }">{{ m.name }}</span>
             <button v-if="removed.has(m.id)" type="button" class="quiet" :aria-label="`復原 ${m.name}`" @click="removed.delete(m.id)">復原</button>
             <button v-else type="button" class="quiet danger" :aria-label="`移出 ${m.name}`" @click="removed.add(m.id)">移出</button></li>

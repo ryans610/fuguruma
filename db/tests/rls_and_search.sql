@@ -111,20 +111,35 @@ select pg_temp.eq('拆開後各留一份', (select count(*) from work_tag where 
 
 -- ── 合併系列 ──
 savepoint before_merge;
-create function pg_temp.s(t text) returns uuid language sql as $$ select id from series where name = t $$;
--- 大宇宙 > 星海系列 > 星海外傳：頭尾合併，中間的不能繞成一圈
-select merge_series(array[pg_temp.s('星海外傳'), pg_temp.s('大宇宙')], '星海外傳');
-select pg_temp.eq('合併到最底層：移到最上面', (select parent_id from series where name = '星海外傳'), null::uuid);
-select pg_temp.eq('合併到最底層：中間的改掛在它底下', (select parent_id from series where name = '星海系列'), pg_temp.s('星海外傳'));
-select merge_series(array[pg_temp.s('星海系列'), pg_temp.s('星海外傳')], '全新名稱');
-select pg_temp.eq('合併成新名稱：書都移過去', pg_temp.n('', ser => pg_temp.s('全新名稱')), 3::bigint);
-select pg_temp.eq('記得所有舊名稱', (select "Aliases" from list_series() where "Name" = '全新名稱') @> array['大宇宙', '星海系列', '星海外傳'], true);
+create function pg_temp.s(t text, main boolean default false) returns uuid language sql as $$ select id from series where name = t and is_main = main $$;
+-- 主系列 大宇宙 > 主系列 星海系列 > 系列 星海系列、星海外傳
+update series set is_main = true where name = '大宇宙';
+insert into series (owner_id, name, parent_id, is_main) values (current_user_id(), '星海系列', pg_temp.s('大宇宙', true), true);
+update series set parent_id = pg_temp.s('星海系列', true) where name in ('星海系列', '星海外傳') and not is_main;
+-- 頭尾合併，中間的不能繞成一圈
+select merge_series(array[pg_temp.s('星海外傳'), pg_temp.s('大宇宙', true)], '星海外傳');
+select pg_temp.eq('合併到最底層：主系列在最上面', (select parent_id from series where name = '星海外傳' and is_main), null::uuid);
+select pg_temp.eq('合併到最底層：中間的和同名的都在它底下', (select count(*) from series where parent_id = pg_temp.s('星海外傳', true)), 2::bigint);
+select merge_series(array[pg_temp.s('星海系列'), pg_temp.s('星海外傳')], '星海系列');
+select pg_temp.eq('只合併系列：主系列還在', (select count(*) from series where is_main), 2::bigint);
+select pg_temp.eq('只合併系列：書不會放進主系列', (select count(*) from book b join series s on s.id = b.series_id where s.is_main), 0::bigint);
+select merge_series(array[pg_temp.s('星海系列', true), pg_temp.s('星海外傳', true), pg_temp.s('星海系列')], '全新名稱');
+select pg_temp.eq('合併成新名稱：主系列和系列各一個', (select count(*) from series where name <> '套書'), 2::bigint);
+select pg_temp.eq('合併成新名稱：書都移過去', pg_temp.n('', ser => pg_temp.s('全新名稱', true)), 3::bigint);
+select pg_temp.eq('記得所有舊名稱', (select "Aliases" from list_series() where "Name" = '全新名稱' and not "IsMain") @> array['大宇宙', '星海系列', '星海外傳'], true);
 select pg_temp.eq('舊名稱還搜得到', pg_temp.n('大宇宙'), 3::bigint);
 select pg_temp.imp('[{"externalId":"m1","title":"新的一集","series":"星海系列"}]');
 select pg_temp.eq('匯入舊名稱，歸到合併後的系列', (select series_id from book where title = '新的一集'), pg_temp.s('全新名稱'));
+insert into series (owner_id, name, is_main) values (current_user_id(), '大宇宙', true);
+select pg_temp.eq('主系列的名稱不影響舊名稱', (select count(*) from series_alias where name = '大宇宙'), 1::bigint);
 insert into series (owner_id, name) values (current_user_id(), '大宇宙');
 select pg_temp.eq('舊名稱被正式使用後就不再是舊名稱', (select count(*) from series_alias where name = '大宇宙'), 0::bigint);
 select pg_temp.eq('只選自己不會合併', merge_series(array[pg_temp.s('全新名稱')], '全新名稱'), null::uuid);
+select series_for('沒看過的');
+select pg_temp.eq('沒看過的系列名稱：建立在最上層', (select count(*) from series where name = '沒看過的' and parent_id is null and not is_main), 1::bigint);
+insert into series (owner_id, name, is_main) values (current_user_id(), '只有主系列', true);
+select series_for('只有主系列');
+select pg_temp.eq('書寫的是主系列的名稱：放在它底下', (select parent_id from series where name = '只有主系列' and not is_main), pg_temp.s('只有主系列', true));
 rollback to before_merge;
 
 select set_config('test.a_work', :'a_work', true);

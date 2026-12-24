@@ -36,7 +36,7 @@ export interface BookInput {
 }
 export interface Named { id: string; name: string }
 /** count 包含底下各層，own 只算直接屬於這個系列的。aliases 是合併進來的舊名稱 */
-export interface SeriesRow extends Named { parentId: string | null; count: number; own: number; aliases: string[] }
+export interface SeriesRow extends Named { parentId: string | null; isMain: boolean; count: number; aliases: string[] }
 export interface AuthorNameRow extends Named { personId: string | null; isOverride: boolean }
 export interface PublisherNameRow extends Named { publisherId: string | null; isOverride: boolean }
 export interface PublisherRow extends Named { groupId: string | null }

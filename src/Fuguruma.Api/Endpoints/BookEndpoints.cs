@@ -143,11 +143,7 @@ public static class BookEndpoints
     private static async Task<Guid?> SeriesIdAsync(AppDb db, string? name, CancellationToken ct)
     {
         if (name?.Trim() is not { Length: > 0 } n) return null;
-        // 合併掉的舊名稱，歸到合併後的系列
-        if (await db.SeriesAliases.Where(a => a.Name == n).Select(a => (Guid?)a.SeriesId).FirstOrDefaultAsync(ct) is { } merged) return merged;
-        var x = await db.Series.FirstOrDefaultAsync(s => s.Name == n, ct);
-        if (x is null) db.Series.Add(x = new Series { Name = n });
-        return x.Id;
+        return (await db.Database.SqlQuery<Guid>($"""select series_for({n}) as "Value" """).ToListAsync(ct))[0];
     }
 
     private static async Task SetAuthorsAsync(AppDb db, Guid bookId, AuthorInput[] authors, CancellationToken ct)

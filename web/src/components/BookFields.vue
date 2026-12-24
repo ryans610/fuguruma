@@ -9,7 +9,7 @@ const f = defineModel<BookFieldValues>({ required: true })
 const id = useId()
 const roles = ['著', '譯', '編', '編著', '主編', '繪', '文', '圖', '攝影']
 const seriesNames = ref<string[]>([])
-onMounted(async () => { seriesNames.value = (await api.series().catch(() => [])).map((s) => s.name) })
+onMounted(async () => { seriesNames.value = [...new Set((await api.series().catch(() => [])).map((s) => s.name))] })
 </script>
 
 <template>
