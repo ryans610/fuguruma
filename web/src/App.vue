@@ -3,6 +3,7 @@ import { onMounted, provide, ref } from 'vue'
 import { api, ApiError, messageOf } from './api'
 import AppLogo from './components/AppLogo.vue'
 import Wordmark from './components/Wordmark.vue'
+import { outdated } from './update'
 
 const state = ref<'loading' | 'out' | 'in' | 'error'>('loading')
 const error = ref('')
@@ -21,9 +22,11 @@ async function load() {
   }
 }
 onMounted(load)
+const reload = () => location.reload()
 </script>
 
 <template>
+  <button v-if="outdated" class="primary update" @click="reload">有新版本，點這裡更新</button>
   <main v-if="state !== 'in'" class="gate">
     <AppLogo />
     <h1><Wordmark /></h1>

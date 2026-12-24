@@ -7,6 +7,7 @@ import AliasView from './views/AliasView.vue'
 import ImportView from './views/ImportView.vue'
 import SettingsView from './views/SettingsView.vue'
 import { startTheme } from './theme'
+import { watchForUpdate } from './update'
 import './palettes.css'
 import './style.css'
 
@@ -22,4 +23,5 @@ const router = createRouter({
   ],
 })
 startTheme()
+watchForUpdate()
 createApp(App).use(router).mount('#app')

@@ -152,6 +152,17 @@ def test_exporter(browser):
     return out
 
 
+def test_update(browser):
+    ctx = browser.new_context(viewport=dict(width=320, height=640))   # 其他測試停用 service worker，這裡要用真的
+    ctx.route('**/api/**', api); ctx.set_default_timeout(8000)
+    g = ctx.new_page(); g.goto(URL); g.wait_for_function('navigator.serviceWorker.controller'); g.reload(); g.wait_for_selector('.tabs')
+    ok('更新：第一次安裝和平常開啟都沒有更新列', g.locator('.update').count() == 0)
+    g.evaluate("navigator.serviceWorker.register('/sw.js?new')"); g.wait_for_selector('.update'); g.screenshot(path=str(SHOTS / '19-有新版本.png'))
+    ok('更新：新版下載好會提醒，320px 不會橫向捲動', g.evaluate('document.documentElement.scrollWidth') == 320)
+    g.click('.update'); g.wait_for_selector('.update', state='detached'); g.wait_for_selector('.tabs'); ok('更新：點了就重新載入', True)
+    ctx.close()
+
+
 def test_app(browser, readmoo_file):
     global signed_in
     ctx = browser.new_context(viewport=dict(width=390, height=844), device_scale_factor=2, service_workers='block')
@@ -263,7 +274,7 @@ def test_app(browser, readmoo_file):
     ok('整理：同一家全部移出', sent[-1] == ('PUT', '/publishers/u1', dict(name='青空文化', add=[], remove=['n1', 'n2'])), sent[-1])
 
     g.click('.segment >> text=系列'); g.wait_for_selector('.entries'); shot('10-系列整理')
-    ok('整理：系列照層次列出', g.locator('.entries button').all_inner_texts() == ['大宇宙\n3 本', '星海系列\n2 本'], g.locator('.entries button').all_inner_texts())
+    ok('整理：系列照層次列出', g.locator('.entries button').all_inner_texts() == ['大宇宙\n3 本', '大宇宙\n1 本', '星海系列\n2 本'], g.locator('.entries button').all_inner_texts())
     g.click('.checks label:has-text("星海系列")'); g.click('.checks label:has-text("山徑系列")')
     ok('整理：主系列的選項', g.locator('.names .check').all_inner_texts() == ['大宇宙', '星海系列', '山徑系列', '其他，自行輸入'], g.locator('.names .check').all_inner_texts())
     g.click('.names >> text=山徑系列'); g.click('.sheet .primary'); g.wait_for_selector('.sheet', state='detached')
@@ -273,6 +284,7 @@ def test_app(browser, readmoo_file):
     g.click('.names >> text=山徑系列'); g.click('.sheet .primary'); g.wait_for_selector('.sheet', state='detached')
     ok('整理：合併系列', sent[-1] == ('POST', '/series/merge', dict(ids=['s1', 's3'], name='山徑系列')), sent[-1])
     g.click('[aria-label="編輯 山徑系列"]'); g.wait_for_selector('.page'); g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
+    g.click('.entries button >> nth=1'); ok('整理：編輯主系列時也列出同名的，但不能移出', g.locator('.page .pick li').all_inner_texts()[0] == '大宇宙 直接屬於這裡的 1 本', g.locator('.page .pick li').all_inner_texts()); shot('18-編輯主系列'); g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
     g.click('.entries button:has-text("星海系列")'); ok('整理：上層系列不能選自己', g.locator('.page select option').all_inner_texts() == ['沒有', '空的系列', '山徑系列', '大宇宙'], g.locator('.page select option').all_inner_texts())
     g.fill('.page input[type=search]', '大宇宙'); ok('整理：不能把自己的上層加到底下', g.locator('.page [aria-label^="加入 "]').count() == 0)
     g.click('.page [aria-label="移除 星海舊名"]'); g.select_option('.page select', 's3'); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
@@ -322,6 +334,7 @@ if __name__ == '__main__':
         camera = fake_camera()
         with sync_playwright() as p:
             browser = p.chromium.launch(args=['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', f'--use-file-for-fake-video-capture={camera}'])
+            test_update(browser)
             test_app(browser, test_exporter(browser))
         print('全部通過')
     finally:

@@ -70,6 +70,7 @@ Complex logic (search, import, edition linking) lives in Postgres functions. Imp
 
 - Also considered: React, Blazor WASM (large first load, and scanning still needs JS) and .NET MAUI (keeping it on an iPhone long-term requires the annual Apple developer fee). Vue was chosen.
 - A PWA needs no app store release.
+- **A new version is announced, not applied silently.** The service worker updates in the background, but an open page keeps running the old code. `update.ts` checks for updates whenever the app returns to the foreground and shows a 有新版本 button. It does not reload by itself, because that would discard a half-filled form.
 - Pinia was planned, but there turned out to be very little shared state, so it was not added.
 
 ### Scanning: `barcode-detector`
@@ -170,7 +171,7 @@ book ─ book_author ─ author_name ─ person
 - **Groups belong to the publisher, not to the printed name.** Putting an unmapped name in a group first creates a publisher with the same name.
 - **Aliases have one shared default, which each user can override.** Only administrators can change the default. Otherwise one person's mistake would affect everyone.
 - **Two layers: RLS and EF query filters.** If one is missed somewhere, the other still protects the data.
-- **Series form a tree** through `series.parent_id`. A book still belongs to one series. Filtering or searching a series includes everything below it. The API prevents cycles, and the recursive queries also stop if one exists. In the series view, a main series that has books of its own also appears as the first entry under itself, holding only those books.
+- **Series form a tree** through `series.parent_id`. A book still belongs to one series. Filtering or searching a series includes everything below it. The API prevents cycles, and the recursive queries also stop if one exists. A main series that has books of its own also appears as the first entry under itself, standing for only those books, in both the series view and 整理.
 - **Merging series is a real merge, unlike author and publisher aliases.** A series name is the user's own data, not something printed on the book. The old names are kept in `series_alias`, so a later import or a new book with an old name goes to the merged series. Splitting it again means moving the books by hand.
 - **Tags belong to the work**, like reading status, so all editions share them. There is no tag table: a tag exists only while a book uses it.
 - **Editing a book updates its copies in place** instead of recreating them, so an imported copy keeps its Readmoo ID and is still recognized on the next import.

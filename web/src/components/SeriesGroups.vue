@@ -26,9 +26,12 @@ const byId = computed(() => new Map(all.value.map((s) => [s.id, s])))
 const childrenOf = (id: string) => all.value.filter((s) => s.parentId === id)
 const upper = (s: SeriesRow) => (s.parentId ? byId.value.get(s.parentId)?.name : undefined)
 const below = (id: string): SeriesRow[] => childrenOf(id).flatMap((s) => [s, ...below(s.id)])
-/** 有上下層關係的系列，照層次攤平 */
+/** 有上下層關係的系列，照層次攤平。主系列有直接屬於自己的書時，底下也列出同名的一項 */
 const tree = computed(() => {
-  const walk = (s: SeriesRow, depth: number): { s: SeriesRow; depth: number }[] => [{ s, depth }, ...childrenOf(s.id).flatMap((c) => walk(c, depth + 1))]
+  const walk = (s: SeriesRow, depth: number): { key: string; s: SeriesRow; depth: number; count: number }[] => {
+    const inside = childrenOf(s.id)
+    return [{ key: s.id, s, depth, count: s.count }, ...(inside.length && s.own ? [{ key: `${s.id} own`, s, depth: depth + 1, count: s.own }] : []), ...inside.flatMap((c) => walk(c, depth + 1))]
+  }
   return all.value.filter((s) => !s.parentId && childrenOf(s.id).length).flatMap((s) => walk(s, 0))
 })
 const usable = computed(() => all.value.filter((s) => s.count))
@@ -69,8 +72,8 @@ const save = (e: Edit) => api.editSeries(editing.value!.id, { ...e, parentId: pa
   <section v-if="tree.length">
     <h2>主系列</h2>
     <ul class="plain entries">
-      <li v-for="{ s, depth } in tree" :key="s.id" :style="{ paddingInlineStart: `${Math.min(depth, 6) * 1.25}rem` }">
-        <button @click="edit(s)"><strong v-if="!depth">{{ s.name }}</strong><span v-else>{{ s.name }}</span><span class="sub">{{ s.count }} 本</span></button>
+      <li v-for="{ key, s, depth, count } in tree" :key="key" :style="{ paddingInlineStart: `${Math.min(depth, 6) * 1.25}rem` }">
+        <button @click="edit(s)"><strong v-if="!depth">{{ s.name }}</strong><span v-else>{{ s.name }}</span><span class="sub">{{ count }} 本</span></button>
       </li>
     </ul>
   </section>
@@ -96,7 +99,7 @@ const save = (e: Edit) => api.editSeries(editing.value!.id, { ...e, parentId: pa
       <button class="primary grow" :disabled="busy">{{ mode === 'merge' ? '合併系列' : '設定主系列' }}</button>
     </div>
   </form>
-  <GroupEditor v-if="editing" title="編輯系列" :name="editing.name" name-label="系列名稱" :members="members" member-label="底下的系列" :candidates="candidates" :save="save"
+  <GroupEditor v-if="editing" title="編輯系列" :name="editing.name" name-label="系列名稱" :members="members" :fixed="members.length && editing.own ? { name: editing.name, note: `直接屬於這裡的 ${editing.own} 本` } : undefined" member-label="底下的系列" :candidates="candidates" :save="save"
     @close="editing = null" @saved="editing = null; load()">
     <label>上層系列<select v-model="parent"><option value="">沒有</option><option v-for="p in parents" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
     <section v-if="editing.aliases.length">
