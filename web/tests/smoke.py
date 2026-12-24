@@ -196,6 +196,24 @@ def test_loading(browser):
     state['fail'] = True; end(); g.wait_for_selector('[role=alert]'); g.wait_for_timeout(500); ok('手機：載入失敗就停下來，留著按鈕', asked == [0, 50, 100] and g.locator('.more').inner_text() == '再載入一些', asked)
     state['fail'] = False; g.click('.more'); count(130); ok('手機：按了再試一次，全部載入後沒有按鈕', g.locator('.more').count() == 0)
 
+    # 往回捲就浮出搜尋和篩選
+    def to(y): g.evaluate('y => scrollTo(0, y)', y); g.wait_for_timeout(300)
+    tools = lambda: g.locator('.tools').bounding_box()
+    hidden = lambda: tools()['y'] + tools()['height'] <= 0
+    first = lambda: g.evaluate("[...document.querySelectorAll('.work')].find((b) => b.getBoundingClientRect().bottom > document.querySelector('.tools').getBoundingClientRect().bottom + 1).querySelector('.title').textContent")
+    to(0); start = tools(); to(3000); ok('浮動：往下捲會收起', hidden(), tools())
+    to(2970); ok('浮動：只往回一點點不會出現', hidden(), tools())
+    to(2940); ok('浮動：往回捲一小段就出現在最上面', tools()['y'] == 0 and g.locator('.tools input[type=search]').is_visible(), tools()); g.screenshot(path=str(SHOTS / '33-浮動工具列.png'))
+    at = rows.nth(40).bounding_box()['y']; g.click('text=篩選'); g.wait_for_selector('.filters'); g.wait_for_timeout(200)
+    ok('浮動：打開篩選時清單不會跳動', rows.nth(40).bounding_box()['y'] == at and tools()['y'] == 0); g.screenshot(path=str(SHOTS / '34-浮動篩選.png'))
+    to(2990); ok('浮動：再往下捲就收起，篩選也關掉', hidden() and g.locator('.filters').count() == 0, tools())
+    to(2900); name = first(); g.click('[aria-label=改成封面牆]'); g.wait_for_timeout(400); ok('浮動：換成封面牆還停在同一本附近，工具列還在', tools()['y'] == 0 and abs(int(first().split()[1]) - int(name.split()[1])) <= 3, (name, first()))
+    name = first(); g.click('[aria-label=改成清單]'); g.wait_for_timeout(400); ok('浮動：換回清單也一樣', tools()['y'] == 0 and first() == name, (name, first()))
+    g.click('.tabs >> text=閱讀中'); g.wait_for_timeout(700); ok('浮動：換條件就回到清單開頭', count(50) and first() == '第 0 本' and tools()['y'] >= -1, (first(), tools()))
+    g.click('.tabs >> text=全部'); g.wait_for_timeout(600); to(3000); to(0); ok('浮動：捲回最上面時和原本一樣', tools() == start, (start, tools()))
+    g.set_viewport_size(dict(width=320, height=568)); to(3000); to(2900); g.click('text=篩選'); g.wait_for_selector('.filters'); box = g.locator('.filters').bounding_box()
+    ok('浮動：320px 不會橫向捲動，篩選不會超出畫面', g.evaluate('document.documentElement.scrollWidth') == 320 and box['y'] + box['height'] <= 568, box); g.set_viewport_size(dict(width=390, height=844)); g.reload(); count(50)
+
     g.click('.book >> nth=0'); state['hold'] = True; ctx.route('**/api/works/**', lambda r: held.append(r)); g.click('.detail >> text=詳細資料'); g.wait_for_selector('.page .loadbar'); g.wait_for_timeout(400)
     ok('載入：全頁畫面上也看得到進度條', g.evaluate("(() => { const b = document.querySelector('.page .loadbar').getBoundingClientRect(); return b.top === 0 && b.width === innerWidth })()")); ctx.unroute('**/api/works/**')
     held.clear(); state['hold'] = False
@@ -234,7 +252,7 @@ def test_wide(browser):
     answer[0] = True; g.click('.page >> text=關閉'); g.wait_for_selector('.dock'); ok('寬：同意放棄就關閉', len(asked) == 3)
 
     g.click('.book >> nth=0'); g.click('.page .link >> text=大宇宙'); g.wait_for_timeout(500)
-    ok('寬：點系列帶入搜尋，右欄留著', g.input_value('main > .row input[type=search]') == '大宇宙' and g.locator('.page h2:has-text("星海的盡頭")').count() > 0); g.click('main [aria-label=清除]'); g.wait_for_timeout(400)
+    ok('寬：點系列帶入搜尋，右欄留著', g.input_value('main .tools input[type=search]') == '大宇宙' and g.locator('.page h2:has-text("星海的盡頭")').count() > 0); g.click('main [aria-label=清除]'); g.wait_for_timeout(400)
     g.click('main > .segment >> text=系列'); g.click('.page >> text=關閉'); g.wait_for_selector('.dock'); ok('寬：關掉右欄後還在系列', 'view=series' in g.url); g.click('main > .segment label >> nth=0')
     g.click('.book >> nth=0'); g.click('.page >> text=和另一個版本連在一起'); g.wait_for_selector('.sheet'); shot('24-寬連結版本'); ok('寬：連結版本的提示只占一列，上面的內容沒被壓扁', box('.sheet')['height'] < 90 and box('main > .segment')['height'] > 40, box('.sheet')); g.click('.book >> nth=2'); g.wait_for_selector('.page dl')
     ok('寬：從右欄連結版本，完成後打開那本', ('POST', '/works/link', dict(workIds=['w1', 'w3'])) in sent and 'book=w1' in g.url); g.click('.page >> text=關閉'); g.wait_for_selector('.dock')
@@ -354,7 +372,7 @@ def test_app(browser, readmoo_file):
     if not g.locator('.detail').count(): g.click('.book >> nth=0')
     g.click('.detail >> text=詳細資料'); g.click('.page .link >> text=大宇宙'); g.wait_for_selector('.page', state='detached'); g.wait_for_timeout(500)
     ok('詳細資料：點了帶入搜尋', g.input_value('input[type=search]') == '大宇宙' and quote('大宇宙') in queries[-1], queries[-1])
-    g.go_back(); g.wait_for_selector('.page dl'); ok('詳細資料：再按上一頁回到同一本，搜尋也復原', g.input_value('main > .row input[type=search]') == '')
+    g.go_back(); g.wait_for_selector('.page dl'); ok('詳細資料：再按上一頁回到同一本，搜尋也復原', g.input_value('main .tools input[type=search]') == '')
     g.click('.page .card >> nth=1 >> text=刪除這個版本'); g.wait_for_timeout(300); ok('詳細資料：刪除一個版本後留在原頁', sent[-1][:2] == ('DELETE', '/books/b2') and g.locator('.page').count() == 1)
     g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
     g.goto(URL + '/?book=w3'); g.wait_for_selector('.page dl'); g.click('.page .card >> text=刪除'); g.wait_for_selector('.page', state='detached')

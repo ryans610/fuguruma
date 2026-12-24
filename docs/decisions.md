@@ -92,6 +92,7 @@ The layout follows the window width, not the device, so iPad split view and smal
 - Settings is a panel so that the library stays visible while changing the theme.
 - Every API call goes through `track` (`loading.ts`), which shows one bar at the top of the screen. Calls that finish within 0.15 seconds show nothing.
 - On phones the library loads the next 50 books when scrolled near the end. A failed load stops there and leaves the button for retrying. Wider layouts keep the button.
+- On phones the library's search, status and filters scroll away with the page and float at the top after scrolling back 48px (`floating.ts`). They are the same elements made sticky, not a copy. The filters open over the list instead of pushing it down, so opening them while floating does not move the list. The list or cover button is in this row on phones.
 - Buttons keep their touch size at every width, because an iPad in landscape gets the widest layout.
 - Rejected: a top navigation bar (uses up height), filters in a left column (too cramped next to the details column), and a centered details window (covers the list).
 - Not done: a table with sortable columns and editing several books at once. Both need API changes.

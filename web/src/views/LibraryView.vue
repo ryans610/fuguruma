@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, messageOf, statusLabel, type Named, type SeriesRow, type WorkRow } from '../api'
 import DockHint from '../components/DockHint.vue'
+import LookButton from '../components/LookButton.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SearchBox from '../components/SearchBox.vue'
 import SeriesBrowser from '../components/SeriesBrowser.vue'
 import SeriesShelf from '../components/SeriesShelf.vue'
 import WorkDetail from '../components/WorkDetail.vue'
 import WorkShelf from '../components/WorkShelf.vue'
+import { useFloating } from '../floating'
 import { covers, desk, setCovers, size } from '../layout'
 import { labels } from '../seriesTree'
 
@@ -60,10 +62,23 @@ watch(f, () => {
   clearTimeout(timer)
   timer = window.setTimeout(() => {
     if (f.q !== synced) { synced = f.q; router.replace({ query: { ...route.query, q: f.q || undefined } }) }
-    load()
+    load().then(home)   // 換了條件就從頭看
   }, 250)
 })
 onBeforeUnmount(() => clearTimeout(timer))   // 離開後不能再改網址
+
+// 手機往回捲一小段，搜尋和篩選就浮出來
+const tools = ref<HTMLElement>()
+const { floating, height, scroll, home } = useFloating(tools, () => { showFilters.value = false })
+/** 捲到一半切換時，停在原本看到的那本 */
+async function toggleLook() {
+  const edge = tools.value!.getBoundingClientRect().bottom
+  const first = floating.value ? [...document.querySelectorAll('.library .work')].find((b) => b.getBoundingClientRect().bottom > edge + 1) : undefined
+  setCovers(!covers.value)
+  if (!first) return
+  await nextTick()
+  scroll(first.getBoundingClientRect().top - edge)
+}
 
 // 手機捲到最下面就接著載入。每次載入完重新觀察，清單還不夠長時才會再載入。失敗時停下來，留著按鈕重試
 const moreButton = ref<HTMLElement>()
@@ -129,38 +144,43 @@ function search(q: string) {
     <PageHeader title="藏書">
       <span v-if="bySeries && optionsLoaded">{{ seriesShown.length }} 個系列</span>
       <span v-else-if="!bySeries && (!busy || works.length)">{{ total }} 本</span>
-      <button class="look" :aria-label="covers ? '改成清單' : '改成封面牆'" :title="covers ? '改成清單' : '改成封面牆'" @click="setCovers(!covers)">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path :d="covers ? 'M4 6h16M4 12h16M4 18h16' : 'M4 4h6v7H4zM14 4h6v7h-6zM4 14h6v6H4zM14 14h6v6h-6z'" /></svg>
-      </button>
+      <LookButton v-if="size !== 'narrow'" @click="toggleLook" />
     </PageHeader>
     <div class="segment" role="radiogroup" aria-label="檢視方式">
       <label><input type="radio" name="view" :checked="!bySeries" @change="view(false)" />書</label>
       <label><input type="radio" name="view" :checked="bySeries" @change="view(true)" />系列</label>
     </div>
     <p v-if="error" role="alert">{{ error }}</p>
+    <div ref="tools" class="tools" :class="{ floating }" :style="{ '--h': `${height}px` }">
+      <div v-if="bySeries" class="row">
+        <SearchBox v-model="seriesQ" class="grow" label="搜尋系列" placeholder="系列名稱" />
+        <LookButton v-if="size === 'narrow'" @click="toggleLook" />
+      </div>
+      <template v-else>
+        <div class="row">
+          <SearchBox v-model="f.q" class="grow" label="搜尋" placeholder="書名、筆名、出版社、系列、標籤" />
+          <button v-if="size !== 'wide'" :aria-expanded="showFilters" @click="showFilters = !showFilters">篩選{{ active() ? `（${active()}）` : '' }}</button>
+          <LookButton v-if="size === 'narrow'" @click="toggleLook" />
+        </div>
+        <div class="tabs" role="radiogroup" aria-label="閱讀狀態">
+          <label v-for="[v, label] in [['', '全部'], ...Object.entries(statusLabel)]" :key="v"><input v-model="f.status" type="radio" class="sr" :value="v" />{{ label }}</label>
+        </div>
+        <section v-if="showFilters || size === 'wide'" class="filters">
+          <label v-for="(label, key) in filterLabels" :key="key">{{ label }}
+            <select v-model="f[key]"><option value="">全部</option><option v-for="o in options[key]" :key="o.id" :value="o.id">{{ key === 'series' ? seriesLabel(o as SeriesRow) : o.name }}</option></select>
+          </label>
+          <label>版本<select v-model="f.kind"><option value="">全部</option><option value="paper">紙本</option><option value="ebook">電子書</option></select></label>
+          <button v-if="active()" class="quiet" @click="clear">清除篩選</button>
+        </section>
+      </template>
+    </div>
     <template v-if="bySeries">
-      <SearchBox v-model="seriesQ" label="搜尋系列" placeholder="系列名稱" />
       <SeriesBrowser v-if="size === 'wide'" v-model:linking="linking" :series="seriesShown" :all="options.series" :searching="!!seriesQ.trim()" :revision="revision" @changed="changed" @error="error = $event" />
       <SeriesShelf v-else v-model:linking="linking" :series="seriesShown" :all="options.series" :revision="revision" @changed="changed" @error="error = $event" />
       <p v-if="!optionsLoaded && !error" class="empty loading">載入中…</p>
       <p v-else-if="optionsLoaded && !seriesShown.length" class="empty">{{ seriesQ ? '沒有符合的系列。' : '還沒有任何系列。' }}</p>
     </template>
     <template v-else>
-      <div class="row">
-        <SearchBox v-model="f.q" class="grow" label="搜尋" placeholder="書名、筆名、出版社、系列、標籤" />
-        <button v-if="size !== 'wide'" :aria-expanded="showFilters" @click="showFilters = !showFilters">篩選{{ active() ? `（${active()}）` : '' }}</button>
-      </div>
-      <div class="tabs" role="radiogroup" aria-label="閱讀狀態">
-        <label v-for="[v, label] in [['', '全部'], ...Object.entries(statusLabel)]" :key="v"><input v-model="f.status" type="radio" class="sr" :value="v" />{{ label }}</label>
-      </div>
-      <section v-if="showFilters || size === 'wide'" class="filters">
-        <label v-for="(label, key) in filterLabels" :key="key">{{ label }}
-          <select v-model="f[key]"><option value="">全部</option><option v-for="o in options[key]" :key="o.id" :value="o.id">{{ key === 'series' ? seriesLabel(o as SeriesRow) : o.name }}</option></select>
-        </label>
-        <label>版本<select v-model="f.kind"><option value="">全部</option><option value="paper">紙本</option><option value="ebook">電子書</option></select></label>
-        <button v-if="active()" class="quiet" @click="clear">清除篩選</button>
-      </section>
-
       <WorkShelf v-model:linking="linking" :works="works" @changed="changed" @error="error = $event" />
       <p v-if="busy && !works.length" class="empty loading">載入中…</p>
       <p v-else-if="!works.length && !error" class="empty">

@@ -199,6 +199,18 @@ dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .7
   nav a:hover, nav button:hover { color: #fff; }
 }
 
+/* 手機的藏書：搜尋和篩選跟著捲走，往回捲就浮在最上面。grid 裡的 sticky 只能待在自己那一列，所以改用 flex */
+@media (max-width: 699.98px) {
+  main.library { display: flex; flex-direction: column; align-items: stretch; }
+  .tools { position: sticky; top: calc(var(--h) * -1 - 1px); z-index: 3; display: grid; gap: .875rem; margin: -.5rem -1rem; padding: .5rem 1rem; background: var(--bg); transition: top .2s ease-out; }
+  .tools.floating { top: env(safe-area-inset-top); padding-bottom: 0; margin-bottom: 0; box-shadow: 0 .5rem .75rem -.5rem rgb(0 0 0 / .25); }
+  .tools.floating::before { content: ""; position: absolute; inset: auto 0 100%; height: env(safe-area-inset-top); background: var(--bg); }
+  #app:has(> .update) .tools.floating { top: calc(env(safe-area-inset-top) + 2.75rem); }
+  /* 蓋在清單上而不是把清單往下推，浮著的時候開關才不會跳動 */
+  .tools .filters { position: absolute; inset: 100% 0 auto; max-height: calc(100dvh - 13rem); overflow-y: auto; padding: .875rem 1rem; background: var(--bg); border-bottom: 1px solid var(--line); box-shadow: 0 .75rem .75rem -.5rem rgb(0 0 0 / .25); }
+}
+@media (prefers-reduced-motion: reduce) { .tools { transition: none; } }
+
 /* 較寬的版面。窄版的規則都在上面，這裡只寫不同的地方。寬度數字要和 layout.ts 相同 */
 @media (min-width: 700px) {
   :root { --nav-w: calc(env(safe-area-inset-left) + 5.5rem); --top: 0px; scrollbar-gutter: stable; }
@@ -206,6 +218,7 @@ dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .7
   #app:has(> .update) { --top: calc(env(safe-area-inset-top) + 2.75rem); }
   .update { position: fixed; inset: 0 0 auto; height: var(--top); padding-block: env(safe-area-inset-top) 0; }
   main { padding: calc(env(safe-area-inset-top) + 1.5rem) 1.5rem 2rem; }
+  .tools { display: contents; }
 
   nav { inset: var(--top) auto 0 0; width: var(--nav-w); display: flex; flex-direction: column; gap: .25rem; padding: calc(env(safe-area-inset-top) + 1rem) .5rem calc(env(safe-area-inset-bottom) + 1rem) calc(env(safe-area-inset-left) + .5rem); overflow-y: auto; }
   nav svg:not(.logo) { display: block; width: 1.5rem; height: 1.5rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
