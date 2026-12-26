@@ -184,6 +184,22 @@ public sealed class ApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task 沒有整理過的作者和出版社只顯示自己的開放設定()
+    {
+        var u = await api.UserAsync();
+        foreach (var x in new[] { "關", "開", "沒設定" }) await u.Post("/api/books", Book(x, author: "作者" + x, publisher: "出版社" + x));
+        foreach (var (url, name) in new[] { ("authors", "作者"), ("publishers", "出版社") })
+        {
+            async Task<JsonElement> Row(string x) => Named((await u.Get("/api/" + url)).GetProperty("names"), name + x + _tag);
+            await Ok(u, $"/api/{url}/share", new { nameIds = new[] { Id(await Row("關"), "id") }, share = "closed" });
+            await Ok(u, $"/api/{url}/share", new { nameIds = new[] { Id(await Row("開"), "id") }, share = "open" });
+            Assert.Equal(0, (await Row("關")).GetProperty("shared").GetInt32());
+            Assert.Equal(1, (await Row("開")).GetProperty("shared").GetInt32());
+            Assert.Equal(JsonValueKind.Null, (await Row("沒設定")).GetProperty("shared").ValueKind);
+        }
+    }
+
+    [Fact]
     public async Task 開放順序是書再來系列和作者最後是預設()
     {
         var (a, b) = (await api.UserAsync(), await api.UserAsync());

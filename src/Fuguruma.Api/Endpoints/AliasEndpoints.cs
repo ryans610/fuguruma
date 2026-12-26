@@ -21,12 +21,13 @@ public static class AliasEndpoints
             // 只列自己藏書裡出現過的署名，和這些人的別名
             var printed = db.AuthorNamesEffective.Where(a => db.BookAuthors.Any(b => b.AuthorNameId == a.Id));
             var people = printed.Where(a => a.PersonId != null).Select(a => a.PersonId);
+            // EF 比對時 null 等於 null，沒有整理過的名稱要排除，否則會互相沿用設定
             var shares = db.AuthorShares.Join(db.AuthorNamesEffective, s => s.AuthorNameId, a => a.Id, (s, a) => new { a.Id, a.PersonId, s.Shared });
             return Results.Ok(new
             {
                 names = await db.AuthorNamesEffective.Where(a => printed.Any(x => x.Id == a.Id) || people.Contains(a.PersonId)).OrderBy(a => a.Name)
                     .Select(a => new { a.Id, a.Name, a.PersonId, a.IsOverride, InBooks = db.BookAuthors.Any(b => b.AuthorNameId == a.Id),
-                        Shared = shares.Where(s => s.Id == a.Id || s.PersonId == a.PersonId).Min(s => (int?)(s.Shared ? 1 : 0)) }).ToListAsync(ct),
+                        Shared = shares.Where(s => s.Id == a.Id || (a.PersonId != null && s.PersonId == a.PersonId)).Min(s => (int?)(s.Shared ? 1 : 0)) }).ToListAsync(ct),
                 targets = await db.People.OrderBy(p => p.Name).ToListAsync(ct),
             });
         });
@@ -106,7 +107,7 @@ public static class AliasEndpoints
             {
                 names = await db.PublisherNamesEffective.Where(n => printed.Any(x => x.Id == n.Id) || publishers.Contains(n.PublisherId)).OrderBy(n => n.Name)
                     .Select(n => new { n.Id, n.Name, n.PublisherId, n.IsOverride, InBooks = db.Books.Any(b => b.PublisherNameId == n.Id),
-                        Shared = shares.Where(s => s.Id == n.Id || s.PublisherId == n.PublisherId).Min(s => (int?)(s.Shared ? 1 : 0)) }).ToListAsync(ct),
+                        Shared = shares.Where(s => s.Id == n.Id || (n.PublisherId != null && s.PublisherId == n.PublisherId)).Min(s => (int?)(s.Shared ? 1 : 0)) }).ToListAsync(ct),
                 targets = await db.Publishers.OrderBy(p => p.Name).ToListAsync(ct),
                 groups = await db.PublisherGroups.OrderBy(g => g.Name).ToListAsync(ct),
             });
