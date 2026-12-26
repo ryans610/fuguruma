@@ -109,6 +109,7 @@ def api(route):
                                        publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館', series=[dict(name='山徑', no=3), dict(name='綠野文庫', no=None)])))
     if path.startswith('/books?'):
         found = [w for w in WORKS if ('status=' not in path or f"status={w['status']}" in path) and ('series=' not in path or ('series=s1' in path and w['series']))]
+        if 'series=none' in path: found = [w for w in WORKS if not w['series']]
         if 'series=s5' in path:
             found = [PREQUEL]
         if 'owner=u9' in path: found = [THEIRS]
@@ -266,6 +267,48 @@ def test_group(browser):
     g.set_viewport_size(dict(width=320, height=640)); g.goto(URL + '/?q=' + quote('星海')); g.wait_for_selector('.owner'); ok('群組：320px 不會橫向捲動', fits())
     g.click('.tools .row > button >> nth=-1'); g.wait_for_selector('.covers .owner'); g.wait_for_timeout(200); g.locator('.owner').scroll_into_view_if_needed(); ok('群組：封面牆也標示是誰的，名字沒有被切掉', fits() and g.locator('.owner').evaluate('e => e.scrollWidth <= e.clientWidth')); g.screenshot(path=str(SHOTS / '48-群組封面牆.png'))
     sharing['peers'] = []
+    ctx.close()
+
+
+def test_organize(browser):
+    """從詳細資料直接整理作者、出版社、集團和系列，關閉後回到同一本書"""
+    ctx = browser.new_context(viewport=dict(width=390, height=844), service_workers='block')
+    ctx.route('**/api/**', api); ctx.set_default_timeout(8000)
+    g = ctx.new_page(); asked, answer = [], [True]
+    g.on('dialog', lambda d: (asked.append(d.message), d.accept() if answer[0] else d.dismiss()))
+    top = lambda: g.locator('.page h1').all_inner_texts()
+    opened = lambda title: g.wait_for_selector(f'.page:has(h1:text-is("{title}")) form')
+    closed = lambda: (g.wait_for_function("document.querySelectorAll('.page').length === 1"), g.wait_for_timeout(200))
+    fits = lambda: g.evaluate("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.page')].every(p => p.scrollWidth <= p.clientWidth)")
+    g.goto(URL); g.click('.book >> nth=0'); g.click('.detail >> text=詳細資料'); g.wait_for_selector('.page dl'); card = g.locator('.page .card >> nth=0')
+    labels = [b.get_attribute('aria-label') for b in card.locator('.organize').all()]
+    ok('整理按鈕：作者、出版社、集團和每一層系列', [x.split()[1][:3] for x in labels] == ['筆名甲', '林靜', '青空文', '大集團', '大宇宙', '星海系'], labels)
+    ok('整理按鈕：手機不會橫向捲動', fits()); card.scroll_into_view_if_needed(); g.screenshot(path=str(SHOTS / '52-整理按鈕.png'))
+
+    g.click('[aria-label="整理 筆名甲"] >> nth=0'); opened('整理作者'); g.wait_for_timeout(300); g.screenshot(path=str(SHOTS / '53-整理作者.png'))
+    member = g.locator('.page').last.locator('.pick >> nth=0').inner_text(); ok('整理作者：開的是同一人的編輯畫面', '筆名甲' in member and '甲仔' in member and fits(), member)
+    g.go_back(); closed(); ok('整理作者：上一頁只關掉這一層', top() == ['詳細資料'] and 'book=w1' in g.url and 'edit=' not in g.url and not asked, g.url)
+    g.click('[aria-label="整理 筆名甲"] >> nth=0'); opened('整理作者'); g.click('.page [aria-label="移出 甲仔"]'); answer[0] = False
+    g.locator('.page').last.locator('text=返回').click(); g.wait_for_timeout(200); ok('整理作者：有修改時先問，取消就留著', len(asked) == 1 and len(top()) == 2, asked)
+    g.go_back(); g.wait_for_timeout(300); ok('整理作者：上一頁也會先問', len(asked) == 2 and len(top()) == 2 and 'edit=author' in g.url, asked)
+    answer[0] = True; before = len(sent); g.locator('.page').last.locator('text=返回').click(); closed(); ok('整理作者：放棄只問一次，回到同一本書', len(asked) == 3 and top() == ['詳細資料'] and 'book=w1' in g.url and len(sent) == before, asked)
+    g.click('[aria-label="整理 林靜"] >> nth=0'); opened('整理作者'); g.fill('.page input[type=search]', 'Lin Ching'); g.click('.page [aria-label="加入 Lin Ching"]'); g.locator('.page').last.locator('.primary').click(); closed()
+    ok('整理作者：儲存後不再問，回到同一本書', sent[-1][:2] == ('POST', '/authors/link') and sent[-1][2]['nameIds'] == ['a2', 'a3'] and len(asked) == 3 and 'edit=' not in g.url, sent[-1])
+
+    for label, title, url in (('整理 青空文化', '整理出版社', '/publishers/u1'), ('整理 大集團', '整理集團', '/publishers/groups/g1'), ('整理 大宇宙', '整理系列', '/series/s4'), ('整理 星海系列', '整理系列', '/series/s1')):
+        g.click(f'[aria-label^="{label}"] >> nth=0'); opened(title); g.locator('.page').last.locator('.primary').click(); closed(); ok(f'{label}：開對一組並且存得進去', sent[-1][:2] == ('PUT', url), sent[-1][:2])
+    card.locator('text=編輯').click(); g.wait_for_selector('.page .card form'); ok('整理按鈕：編輯書的時候不顯示', g.locator('.organize').count() == 0)
+    g.goto(URL + '/?book=w1&edit=author&name=' + quote('沒有這個人')); g.wait_for_selector('.page [role=alert]:has-text("找不到這個名稱")'); g.locator('.page').last.locator('text=返回').click(); closed(); ok('整理：名稱不存在時說明，關閉後還是那本書', top() == ['詳細資料'] and 'book=w1' in g.url)
+
+    g.set_viewport_size(dict(width=1280, height=800)); g.goto(URL + '/?book=w1'); g.click('.page [aria-label="整理 林靜"] >> nth=0'); opened('整理作者'); g.wait_for_timeout(300); g.screenshot(path=str(SHOTS / '54-寬整理作者.png'))
+    front = lambda: g.evaluate("(() => { const p = [...document.querySelectorAll('.page')].at(-1), r = p.getBoundingClientRect(); return p.matches(':modal') && p.contains(document.elementFromPoint(r.x + r.width / 2, r.y + 100)) })()")
+    ok('寬：整理畫面浮在右欄上面', front())
+    g.set_viewport_size(dict(width=820, height=1180)); g.wait_for_timeout(400); a = front(); g.set_viewport_size(dict(width=1280, height=800)); g.wait_for_timeout(400); ok('轉向之後還是在最上面', a and front())
+    g.keyboard.press('Escape'); closed(); ok('寬：Esc 只關掉整理畫面', top() == ['詳細資料'] and 'book=w1' in g.url)
+    g.set_viewport_size(dict(width=320, height=640)); g.goto(URL + '/?book=w1'); g.wait_for_selector('.page dl'); ok('整理按鈕：320px 不會橫向捲動', fits())
+
+    g.goto(URL); g.click('text=篩選'); g.select_option('.filters label:has-text("系列") select', 'none'); g.wait_for_timeout(500)
+    ok('篩選：沒有系列的書', g.locator('.shelf .title').all_inner_texts() == ['山徑筆記'] and 'series=none' in queries[-1] and g.locator('.filters label:has-text("系列") option').all_inner_texts()[:2] == ['全部', '沒有系列'], queries[-1])
     ctx.close()
 
 
@@ -669,6 +712,7 @@ if __name__ == '__main__':
             test_update(browser)
             test_version(browser)
             test_group(browser)
+            test_organize(browser)
             test_cover(browser)
             test_loading(browser)
             test_wide(browser)

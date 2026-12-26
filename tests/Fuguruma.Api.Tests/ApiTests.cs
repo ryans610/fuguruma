@@ -161,6 +161,29 @@ public sealed class ApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task 可以只找沒有放在任何系列的書()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        await Ok(b, "/api/sharing", new { share = "open" });
+        await b.Post("/api/books", Book("別人的單行本"));
+        await a.Post("/api/books", Book("單行本", status: "finished"));
+        await a.Post("/api/books", Book("單行本二"));
+        await a.Post("/api/books", Book("系列書", series: "某系列"));
+        // 同一本書只要有一個版本在系列裡就不算
+        var (one, two) = (await a.Post("/api/books", Book("兩個版本")), await a.Post("/api/books", Book("兩個版本：新版", series: "某系列")));
+        await a.Post("/api/works/link", new { workIds = new[] { Id(one, "workId"), Id(two, "workId") } });
+
+        async Task<string[]> Found(string more = "") => [.. Titles(await a.Get("/api/books?series=none" + more)).Order(StringComparer.Ordinal)];
+        Assert.Equal(["單行本", "單行本二"], await Found());
+        Assert.Equal(["單行本"], await Found("&status=finished"));
+        Assert.Equal(["單行本", "單行本二"], await Found("&owner=all"));
+        Assert.Equal(2, (await a.Get("/api/books?series=none&limit=1")).GetProperty("total").GetInt64());
+        Assert.Equal(4, (await a.Get("/api/books?direct=true")).GetProperty("total").GetInt64());   // 沒有指定系列時，direct 沒有作用
+        Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Get, "/api/books?series=x"));
+    }
+
+    [Fact]
     public async Task 開放順序是書再來系列和作者最後是預設()
     {
         var (a, b) = (await api.UserAsync(), await api.UserAsync());

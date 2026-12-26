@@ -12,6 +12,7 @@ import WorkDetail from '../components/WorkDetail.vue'
 import WorkShelf from '../components/WorkShelf.vue'
 import { useFloating } from '../floating'
 import { covers, desk, setCovers, size } from '../layout'
+import { noQuery } from '../organize'
 import { labels } from '../seriesTree'
 import { inGroup, sharing } from '../sharing'
 
@@ -114,7 +115,7 @@ const detail = computed(() => text(route.query.book))
 function closeDetail() {
   // 右欄開著時可能已經改過檢視方式或搜尋，回上一頁會把那些也復原
   if (size.value !== 'wide' && router.options.history.state.back) router.back()
-  else router.replace({ query: { ...route.query, book: undefined } })
+  else router.replace({ query: { ...route.query, ...noQuery, book: undefined } })
 }
 /** 方向鍵換書。一列有好幾本時（封面牆、2K 的清單）左右換一本，上下跳一整列 */
 function arrows(e: KeyboardEvent) {
@@ -180,7 +181,7 @@ function search(q: string) {
             <select v-model="f.owner"><option value="">我的（搜尋時加上群組）</option><option value="mine">只有我的</option><option value="all">我的和群組的</option><option v-for="p in sharing.peers" :key="p.id" :value="p.id">{{ p.name }}</option></select>
           </label>
           <label v-for="(label, key) in filterLabels" :key="key">{{ label }}
-            <select v-model="f[key]"><option value="">全部</option><option v-for="o in options[key]" :key="o.id" :value="o.id">{{ key === 'series' ? seriesLabel(o as SeriesRow) : o.name }}</option></select>
+            <select v-model="f[key]"><option value="">全部</option><option v-if="key === 'series'" value="none">沒有系列</option><option v-for="o in options[key]" :key="o.id" :value="o.id">{{ key === 'series' ? seriesLabel(o as SeriesRow) : o.name }}</option></select>
           </label>
           <label>版本<select v-model="f.kind"><option value="">全部</option><option value="paper">紙本</option><option value="ebook">電子書</option></select></label>
           <button v-if="active()" class="quiet" @click="clear">清除篩選</button>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { size } from '../layout'
 import LoadingBar from './LoadingBar.vue'
 
@@ -18,6 +18,8 @@ function show() {
 }
 onMounted(show)
 watch(docked, show, { flush: 'post' })
+// 後面的詳細資料換顯示方式時會重新打開，蓋在它上面的要再打開一次，才會留在最上面
+watch(() => size.value === 'wide', () => { if (!props.dock) nextTick(show) }, { flush: 'post' })
 
 // 固定在右欄時不是對話框，瀏覽器不會處理 Esc。搜尋框的 Esc 是清除文字，選字中的 Esc 是取消選字
 function escape(e: KeyboardEvent) {

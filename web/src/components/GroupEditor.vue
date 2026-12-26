@@ -20,6 +20,8 @@ const props = defineProps<{
   typed?: boolean
   /** slot 裡的欄位有沒有改過 */
   touched?: boolean
+  /** 只要表單，外框和關閉由外面負責 */
+  bare?: boolean
 }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const MAX = 30
@@ -53,7 +55,7 @@ function dissolve() {
 </script>
 
 <template>
-  <FullPage :title="title" dock dismissable @close="close">
+  <component :is="bare ? 'div' : FullPage" v-bind="bare ? {} : { title, dock: true, dismissable: true, onClose: close }">
     <form @submit.prevent="submit()">
       <NamePicker v-if="options" v-model="name" :label="nameLabel" :options="choices" :suggestions="options" />
       <label v-else>{{ nameLabel }}<input v-model="name" pattern=".*\S.*" required /></label>
@@ -91,5 +93,5 @@ function dissolve() {
         <button class="primary grow" :disabled="busy" :aria-busy="busy">{{ busy ? '儲存中…' : '儲存' }}</button>
       </div>
     </form>
-  </FullPage>
+  </component>
 </template>

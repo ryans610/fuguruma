@@ -102,6 +102,9 @@ select pg_temp.w('外傳一') as a_work \gset
 insert into work_tag select owner_id, id, '科幻' from work where id in (pg_temp.w('第一集'), pg_temp.w('外傳一'));
 insert into work_tag select owner_id, id, '想重看' from work where id = pg_temp.w('第二集');
 select pg_temp.eq('搜標籤', pg_temp.n('科幻'), 2::bigint);
+select pg_temp.eq('沒有系列的書：任何一個版本在系列裡就不算', (select array_agg("Title" order by "Title") from search_books('', null, null, null, null, null, null, 99, 0, true)),
+  (select array_agg(t order by t) from (select (select b.title from book b where b.work_id = w.id order by b.created_at, b.id limit 1) t from work w
+     where exists (select 1 from book b where b.work_id = w.id) and not exists (select 1 from book b where b.work_id = w.id and b.series_id is not null)) x));
 select pg_temp.eq('篩標籤要完全相同', (select count(*) from search_books('', null, null, null, null, null, null, 9, 0, false, '科')), 0::bigint);
 select pg_temp.eq('篩標籤', (select "Tags" from search_books('', null, null, null, null, null, null, 9, 0, false, '想重看')), array['想重看']);
 select link_works(array[pg_temp.w('第一集'), pg_temp.w('第二集')]);

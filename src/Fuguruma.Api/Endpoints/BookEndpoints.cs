@@ -51,14 +51,18 @@ public static class BookEndpoints
             return Results.Ok(new { isbn = n.ToString(), owned, ownedKinds, peers, info = await lookup.FindAsync(n, ct) });
         });
 
-        api.MapGet("/books", async (string? q, Guid? person, Guid? publisher, Guid? group, Guid? series, bool? direct, string? kind, string? status, string? tag, string? owner, int? limit, int? offset, AppDb db, CancellationToken ct) =>
+        api.MapGet("/books", async (string? q, Guid? person, Guid? publisher, Guid? group, string? series, bool? direct, string? kind, string? status, string? tag, string? owner, int? limit, int? offset, AppDb db, CancellationToken ct) =>
         {
             // owner：沒有給就只有自己的，all 是自己的再接群組的，也可以是某個成員
             if (owner is { Length: > 0 } and not "all" && !Guid.TryParse(owner, out _)) return Results.Problem("找不到這個成員", statusCode: 400);
             Guid? peer = Guid.TryParse(owner, out var g) ? g : null;
+            // series：none 是沒有放在任何系列的書，在 search_books 是「直接屬於」加上沒有指定系列
+            Guid? inSeries = Guid.TryParse(series, out var s0) ? s0 : null;
+            if (series is { Length: > 0 } and not "none" && inSeries is null) return Results.Problem("找不到這個系列", statusCode: 400);
+            var directOnly = series == "none" || (inSeries is not null && direct == true);
             var (take, skip) = (Math.Clamp(limit ?? 50, 1, 200), Math.Max(offset ?? 0, 0));
             Task<List<BookRow>> Own(int take, int skip) => db.Database.SqlQuery<BookRow>(
-                $"""select * from search_books({q ?? ""}::text, {person}::uuid, {publisher}::uuid, {group}::uuid, {series}::uuid, {kind}::text, {status}::text, {take}, {skip}, {direct ?? false}, {tag}::text)""").ToListAsync(ct);
+                $"""select * from search_books({q ?? ""}::text, {person}::uuid, {publisher}::uuid, {group}::uuid, {inSeries}::uuid, {kind}::text, {status}::text, {take}, {skip}, {directOnly}, {tag}::text)""").ToListAsync(ct);
             Task<List<SharedBookRow>> Shared(int take, int skip) => db.Database.SqlQuery<SharedBookRow>(
                 $"""select * from search_shared_books({q ?? ""}::text, {peer}::uuid, {person}::uuid, {publisher}::uuid, {group}::uuid, {kind}::text, {status}::text, {tag}::text, {take}, {skip})""").ToListAsync(ct);
             // 總數寫在每一列上，這一頁剛好沒有資料時要另外問
@@ -72,7 +76,7 @@ public static class BookEndpoints
                 rows = await Own(take, skip);
                 total = await TotalAsync(rows, skip, Own);
             }
-            if ((peer is not null || owner == "all") && series is null)   // 系列是各人自己的，用系列篩選時沒有別人的書
+            if ((peer is not null || owner == "all") && string.IsNullOrEmpty(series))   // 系列是各人自己的，用系列篩選時沒有別人的書
             {
                 var from = (int)Math.Max(skip - total, 0);
                 var shared = await Shared(Math.Max(take - rows.Count, 1), from);

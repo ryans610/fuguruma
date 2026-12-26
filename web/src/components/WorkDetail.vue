@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
+import { computed, inject, onMounted, ref, type Ref } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { api, ApiError, groupLabel, isUploaded, messageOf, statusLabel, toShare, type EditionDetail, type Share, type Status, type WorkDetail } from '../api'
+import { fromQuery, noQuery, toQuery, type Organize } from '../organize'
 import { inGroup } from '../sharing'
 import { mayLeave } from '../unsaved'
 import AliasEditor from './AliasEditor.vue'
 import BookEdit from './BookEdit.vue'
 import CoverInput from './CoverInput.vue'
 import FullPage from './FullPage.vue'
+import OrganizeButton from './OrganizeButton.vue'
+import OrganizePanel from './OrganizePanel.vue'
 import ShareSelect from './ShareSelect.vue'
 import TagEditor from './TagEditor.vue'
 
@@ -17,6 +20,8 @@ const work = ref<WorkDetail | null>(null)
 const error = ref('')
 const busy = ref(false)
 const editing = ref('')
+/** 編輯書的時候不開，兩邊都有沒存的修改會分不清楚 */
+const canOrganize = computed(() => !work.value?.owner && !editing.value)
 
 async function load() {
   try { work.value = await api.work(props.id) } catch (e) { error.value = e instanceof ApiError && e.status === 404 ? '找不到這本書，可能已經刪除。' : messageOf(e) }
@@ -24,8 +29,27 @@ async function load() {
 onMounted(load)
 
 // 換書、關閉、上一頁和換分頁都會改網址，所以在這裡一起攔
-onBeforeRouteUpdate((to, from) => to.query.book === from.query.book || mayLeave())
+onBeforeRouteUpdate((to, from) => {
+  const asked = closing
+  closing = false
+  return asked || (to.query.book === from.query.book && (!from.query.edit || to.query.edit === from.query.edit)) || mayLeave()
+})
 onBeforeRouteLeave(() => mayLeave())   // 每次都要是新的函式：路由用函式本身登記，共用的話前一個元件卸載時會一起移除
+
+// 整理畫面蓋在詳細資料上面
+const route = useRoute()
+const router = useRouter()
+const isAdmin = inject<Ref<boolean>>('isAdmin')!
+const organizing = computed(() => (work.value && !work.value.owner ? fromQuery(route.query) : null))
+let closing = false   // 已經問過或存好了，換網址時不用再問
+const organize = (kind: Organize['kind'], name: string, up = 0) => router.push({ query: { ...route.query, ...toQuery({ kind, name, up }) } })
+function closeOrganize() {
+  closing = true
+  if (router.options.history.state.back) router.back()
+  else router.replace({ query: { ...route.query, ...noQuery } })
+}
+/** 同名的主系列和系列只列一次，整理時開書所在的那個 */
+const seriesPath = (e: EditionDetail) => e.series.map((name, i) => ({ name, up: e.series.length - 1 - i })).filter((x, i) => x.name !== e.series[i + 1])
 
 const cover = computed(() => { const all = work.value?.editions.map((e) => e.coverUrl) ?? []; return all.find(isUploaded) ?? all.find((c) => c) })
 const roleLabel = (role: string) => (role === '著' ? '作者' : role === '譯' ? '譯者' : role)
@@ -89,6 +113,7 @@ function remove(e: EditionDetail) {
               <template v-for="a in c.people" :key="a.name">
                 <button class="link" @click="emit('search', a.name)">{{ a.name }}</button>
                 <button v-if="a.canonical && a.canonical !== a.name" class="link" @click="emit('search', a.canonical)">{{ a.canonical }}</button>
+                <OrganizeButton v-if="canOrganize" :name="a.name" @click="organize('author', a.name)" />
               </template>
             </dd>
           </template>
@@ -97,13 +122,14 @@ function remove(e: EditionDetail) {
             <dd>
               <button class="link" @click="emit('search', e.publisher)">{{ e.publisher }}</button>
               <button v-if="e.publisherCanonical && e.publisherCanonical !== e.publisher" class="link" @click="emit('search', e.publisherCanonical)">{{ e.publisherCanonical }}</button>
+              <OrganizeButton v-if="canOrganize" :name="e.publisher" @click="organize('publisher', e.publisher)" />
             </dd>
           </template>
-          <template v-if="e.groupName"><dt>集團</dt><dd><button class="link" @click="emit('search', e.groupName)">{{ groupLabel(e.groupName) }}</button></dd></template>
+          <template v-if="e.groupName"><dt>集團</dt><dd><button class="link" @click="emit('search', e.groupName)">{{ groupLabel(e.groupName) }}</button><OrganizeButton v-if="canOrganize && isAdmin && e.publisher" :name="groupLabel(e.groupName)" @click="organize('group', e.publisher)" /></dd></template>
           <template v-if="e.series.length">
             <dt>系列</dt>
             <dd>
-              <template v-for="(s, i) in e.series.filter((x, n, a) => x !== a[n - 1])" :key="i"><span v-if="i" aria-hidden="true">›</span><button class="link" @click="emit('search', s)">{{ s }}</button></template>
+              <template v-for="(s, i) in seriesPath(e)" :key="i"><span v-if="i" aria-hidden="true">›</span><button class="link" @click="emit('search', s.name)">{{ s.name }}</button><OrganizeButton v-if="canOrganize" :name="s.name" @click="organize('series', e.series.at(-1)!, s.up)" /></template>
               <span v-if="e.seriesNo !== null">第 {{ e.seriesNo }} 集</span>
             </dd>
           </template>
@@ -125,4 +151,5 @@ function remove(e: EditionDetail) {
       <button v-if="!editing && !work.owner" @click="emit('link', { workId: work.workId, title: work.editions[0]!.title })">和另一個版本連在一起</button>
     </template>
   </FullPage>
+  <OrganizePanel v-if="organizing" :key="`${organizing.kind}/${organizing.name}/${organizing.up}`" :target="organizing" @close="closeOrganize" @saved="closeOrganize(); act(async () => {})" />
 </template>
