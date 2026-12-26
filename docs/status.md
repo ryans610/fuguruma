@@ -1,6 +1,6 @@
 # Status and next steps
 
-Last updated: 2026-12-24. Update this file whenever something is finished or verified.
+Last updated: 2026-12-25. Update this file whenever something is finished or verified.
 
 ## Verified
 
@@ -18,23 +18,23 @@ Last updated: 2026-12-24. Update this file whenever something is finished or ver
 | NCL import tool | Unit tests, **with handmade CSV files** |
 | Frontend: scanning, adding, nested series view, book details and editing, tags, status, editions, aliases, publisher groups and series groups with editing, merging series, import, themes, light and dark setting, 320px layout, tablet and desktop layouts from 700 to 1920px, cover grid, keyboard shortcuts, loading indicators, loading more on scroll, floating search and filters on phones | `web/tests/smoke.py`, **with a simulated camera and fake API**. The tablet and desktop part was also run in Playwright's WebKit |
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
-| Backup: export, encrypt, decrypt, restore | Rehearsed locally, never uploaded to Google Drive |
+| Backup: export, encrypt, decrypt, restore | Rehearsed locally with test data |
 | Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. 004, 005 and 006 applied on 2026-12-24 with no book, copy or series assignment changed. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked |
 | Production site: Cloudflare Worker, Azure Container Apps, Neon | Set up by hand on 2026-12-24. The API answers through the Worker, signed-out requests get 401, and the administrator signed in with a real Google account. Container Apps pulled the public GHCR image without signing in. The owner also imported a real Readmoo library there. **Scanning and ISBN lookup have not been tried there yet** |
 | `deploy.yml` | Full run on GitHub, 2026-12-24: tests, images, Azure sign-in through OIDC, and the new revision starts |
 | `/api` proxy in `web/worker.ts` | Run locally with `wrangler dev` in front of the real API: JSON, POST, the sign-in redirect, the callback as a page navigation, and the home page for other paths |
 | `ncl-monthly.yml` | First run on GitHub, 2026-12-24, with `legacy_from=202401`: every month from 202401 to 202611 downloaded, 181,396 records, 22.2 MB |
-| `backup.yml` | Syntax checked with actionlint only |
+| `backup.yml` | First run on GitHub, 2026-12-25: export of the production database, encryption and upload to Google Drive all succeeded, and the log shows no connection details |
 | No secrets in the first push | gitleaks 8.30.1 on the full git history (7 commits), 2026-12-24 |
 
 ## Never verified
 
-- [ ] Running the backup workflow
+- [ ] Decrypting and restoring a backup downloaded from Google Drive
+- [ ] The backup schedule, and whether the Google Drive authorization lasts beyond 7 days (it expires if the consent screen is still in "Testing")
 - [ ] An NCL update without code changes reaching the running container (image tags now differ on every deployment)
 - [ ] Whether `keepalive` keeps schedules enabled beyond 60 days (not covered by GitHub's docs, only known after 60 days without commits)
 - [ ] Scanning and looking up books on the production site, including Google Books with the real key
 - [ ] Delivery of the Azure budget alert
-- [ ] Uploading backups to Google Drive
 - [ ] A real iPhone camera, and Google sign-in after adding to the home screen
 - [ ] The tablet layout on a real iPad
 - [ ] Adding books with a real USB barcode scanner
@@ -57,7 +57,7 @@ docker build --build-arg NCL_IMAGE=ncl-local -t fuguruma-api .
 
 ### 4. Deploy
 
-Follow `README.md`. **Steps 2 to 5 of the README are done**, and so are the Azure values in step 6. The site is online and `deploy.yml` updates the API. It runs only when a push changes the paths listed in the file. The backup secrets in step 6 are still missing, so there are no backups yet. "更新國圖書目" (update NCL bibliography) has run once and runs monthly from now on.
+Follow `README.md`. **Steps 2 to 6 of the README are done.** The site is online and `deploy.yml` updates the API. It runs only when a push changes the paths listed in the file. The database is backed up every week. "更新國圖書目" (update NCL bibliography) has run once and runs monthly from now on.
 
 ### 5. Test on a real device
 

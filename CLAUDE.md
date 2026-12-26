@@ -6,7 +6,7 @@ Development happens on Windows and the main target device is an iPhone. The layo
 
 ## Current state
 
-The build, API integration tests and container image pass locally, but **nothing is deployed yet**.
+The site is live. Pushing to `main` deploys the frontend, and the API too when its files change. The database is backed up to Google Drive every week.
 
 Follow the order in [docs/status.md](docs/status.md) for next steps. Do not assume something works unless it is listed there under "Verified".
 
