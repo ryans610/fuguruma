@@ -661,6 +661,53 @@ public sealed class ApiTests(ApiFixture api)
         Assert.Equal(JsonValueKind.Null, (await u.Get($"/api/lookup/{NewIsbn()}")).GetProperty("info").ValueKind);
     }
 
+    /// <summary>圖書館提供的舊書：ISBN 搜尋不到或欄位不齊，要靠 Dynamic Links 的編號取得完整資料。</summary>
+    [Theory]
+    [InlineData(null, "da shi guo ji wen hua you xian gong si", "")]   // 搜尋不到，出版社是拼音
+    [InlineData(null, "大石", "大石")]
+    [InlineData("""{"title":"舊書","authors":["甲"]""", "大石", "大石")]    // 搜尋得到但沒有出版社
+    [InlineData("""{"title":"舊書","authors":["甲"]""", null, "")]         // 補資料失敗，仍然保留搜尋結果
+    public async Task Google搜尋不到或不齊時用編號再查(string? search, string? publisher, string expected)
+    {
+        var isbn = NewIsbn();
+        var ids = $$""" ,"industryIdentifiers":[{"type":"ISBN_13","identifier":"{{isbn}}"}]""";
+        await using var app = api.CreateApp(googleBooksKey: "fake");
+        app.Web.GoogleBooks = url =>
+            url.StartsWith("/books/v1/volumes?") ? search is null ? """{"totalItems":0}""" : $$"""{"items":[{"volumeInfo":{{search}}{{ids}} } }]}"""
+            : url.StartsWith("/books?") ? $$"""var _GBSBookInfo = {"ISBN:{{isbn}}":{"info_url":"https://books.google.com/books?id=ab-C_1\u0026source=gbs_ViewAPI"} };"""
+            : url.StartsWith("/books/v1/volumes/ab-C_1?") && publisher is not null ? $$"""{"volumeInfo":{"title":"舊書","authors":["甲"],"publisher":"{{publisher}}"{{ids}} } }"""
+            : null;
+        var u = await api.UserAsync();
+        var info = (await (u with { Http = Clone(u, app) }).Get($"/api/lookup/{isbn}")).GetProperty("info");
+        Assert.Equal("舊書", info.GetProperty("title").GetString());
+        Assert.Equal(expected, info.GetProperty("publisher").GetString());
+        Assert.False(info.TryGetProperty("isComplete", out _));
+    }
+
+    [Fact]
+    public async Task 缺出版社的查詢結果隔天會再查()
+    {
+        var isbn = NewIsbn();
+        await using var app = api.CreateApp(googleBooksKey: "fake");
+        // 有封面、沒有出版社：以前不會再問 Open Library
+        app.Web.GoogleBooks = url => url.StartsWith("/books/v1/volumes?")
+            ? $$"""{"items":[{"volumeInfo":{"title":"書","authors":["甲"],"imageLinks":{"thumbnail":"http://example.com/a.jpg"},"industryIdentifiers":[{"identifier":"{{isbn}}"}]} }]}""" : "var _GBSBookInfo = {};";
+        var u = await api.UserAsync();
+        u = u with { Http = Clone(u, app) };
+        async Task<string?> Publisher() => (await u.Get($"/api/lookup/{isbn}")).GetProperty("info").GetProperty("publisher").GetString();
+
+        Assert.Equal("", await Publisher());
+        app.Web.OpenLibraryBook = $$"""{"ISBN:{{isbn}}":{"title":"書","publishers":[{"name":"後來補上"}]} }""";
+        Assert.Equal("", await Publisher());   // 當天走快取
+        Assert.Equal(1, app.Web.OpenLibraryCalls);
+
+        await api.ExecuteAsync($"update lookup_cache set fetched_at = now() - interval '2 days' where isbn = {isbn}");
+        Assert.Equal("後來補上", await Publisher());
+        await api.ExecuteAsync($"update lookup_cache set fetched_at = now() - interval '100 days' where isbn = {isbn}");
+        Assert.Equal("後來補上", await Publisher());
+        Assert.Equal(2, app.Web.OpenLibraryCalls);   // 資料齊了就留 180 天
+    }
+
     private static HttpClient Clone(TestUser u, ApiFactory app)
     {
         var client = app.CreateClient();

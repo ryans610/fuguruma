@@ -66,12 +66,13 @@ public sealed class ApiFixture : IAsyncLifetime
         App = CreateApp();
     }
 
-    public ApiFactory CreateApp(int poolSize = 5) => new(new Dictionary<string, string?>
+    public ApiFactory CreateApp(int poolSize = 5, string googleBooksKey = "") => new(new Dictionary<string, string?>
     {
         ["ConnectionStrings:Db"] = new NpgsqlConnectionStringBuilder(Admin)
             { Database = _database, Username = "fuguruma_app", Password = "CHANGE_ME", MaxPoolSize = poolSize }.ConnectionString,
         ["PublicOrigin"] = Origin,
         ["Ncl:Path"] = _ncl,
+        ["GoogleBooks:ApiKey"] = googleBooksKey,
         ["Logging:LogLevel:Microsoft.Hosting.Lifetime"] = "Warning",
     });
 
@@ -123,6 +124,7 @@ public sealed class ApiFactory(Dictionary<string, string?> settings) : WebApplic
             // 有測試標頭就用測試身分，沒有就照正式的 cookie 驗證走。只換掉驗證，登入仍寫入正式的 cookie
             services.AddAuthentication(o => o.DefaultAuthenticateScheme = TestAuth.Scheme).AddScheme<AuthenticationSchemeOptions, TestAuth>(TestAuth.Scheme, o =>
                 o.ForwardDefaultSelector = c => c.Request.Headers.ContainsKey(TestAuth.Header) ? null : CookieAuthenticationDefaults.AuthenticationScheme);
+            services.AddHttpClient<GoogleBooks>().ConfigurePrimaryHttpMessageHandler(() => Web);
             services.AddHttpClient<OpenLibrary>().ConfigurePrimaryHttpMessageHandler(() => Web);
             services.Configure<OAuthOptions>("Google", o => o.BackchannelHttpHandler = Web);
         });
@@ -143,19 +145,25 @@ public sealed class TestAuth(IOptionsMonitor<AuthenticationSchemeOptions> option
     }
 }
 
-/// <summary>取代 Open Library 和 Google 的登入伺服器，測試不連外網。</summary>
+/// <summary>取代 Open Library、Google Books 和 Google 的登入伺服器，測試不連外網。</summary>
 public sealed class FakeWeb : HttpMessageHandler
 {
     private int _openLibraryCalls;
     public int OpenLibraryCalls => _openLibraryCalls;
     public string GoogleUser { get; set; } = "{}";
+    public string OpenLibraryBook { get; set; } = "{}";
+    /// <summary>Google Books 的回應，依路徑和參數決定。null 代表伺服器錯誤。</summary>
+    public Func<string, string?> GoogleBooks { get; set; } = _ => "{}";
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         string body;
         switch (request.RequestUri!.Host)
         {
-            case "openlibrary.org": Interlocked.Increment(ref _openLibraryCalls); body = "{}"; break;
+            case "openlibrary.org": Interlocked.Increment(ref _openLibraryCalls); body = OpenLibraryBook; break;
+            case "www.googleapis.com" or "books.google.com":
+                if (GoogleBooks(request.RequestUri.PathAndQuery) is not { } answer) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError) { RequestMessage = request });
+                body = answer; break;
             case "oauth2.googleapis.com": body = """{"access_token":"fake","token_type":"Bearer","expires_in":3600}"""; break;
             case "openidconnect.googleapis.com": body = GoogleUser; break;
             default: throw new InvalidOperationException($"測試不該連到 {request.RequestUri}");
