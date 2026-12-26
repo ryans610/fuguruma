@@ -1,4 +1,5 @@
 import { track } from './loading'
+import { behind, updating } from './version'
 
 export type Kind = 'paper' | 'ebook'
 export interface Credit { name: string; role: string }
@@ -32,8 +33,8 @@ export interface BookEdit {
 /** 和後端一致：前後空白和開頭的 # 不算 */
 export const cleanTag = (s: string) => s.trim().replace(/^[#＃]+/, '').trim()
 export interface TagRow { name: string; count: number }
-/** 修改現有的一組：只送有變動的成員 */
-export interface Edit { name: string; add: string[]; remove: string[] }
+/** 修改現有的一組：只送有變動的成員。aliases 是自己輸入的別名 */
+export interface Edit { name: string; add: string[]; remove: string[]; aliases: string[] }
 export interface Suggestion { workA: string; titleA: string; infoA: string; workB: string; titleB: string; infoB: string }
 export interface ImportItem { externalId: string; title: string; type: string; status: Status; authors: Credit[] }
 export interface ImportResult { added: number; attached: number; updated: number; unchanged: number }
@@ -42,10 +43,11 @@ export interface BookInput {
   pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status; tags: string[]; copyNote: string
 }
 export interface Named { id: string; name: string }
-/** count 包含底下各層。aliases 是合併進來的舊名稱 */
+/** count 包含底下各層。aliases 是合併進來的舊名稱和自己輸入的別名 */
 export interface SeriesRow extends Named { parentId: string | null; isMain: boolean; count: number; aliases: string[] }
-export interface AuthorNameRow extends Named { personId: string | null; isOverride: boolean }
-export interface PublisherNameRow extends Named { publisherId: string | null; isOverride: boolean }
+/** inBooks 是 false：自己輸入的別名，書上沒有 */
+export interface AuthorNameRow extends Named { personId: string | null; isOverride: boolean; inBooks: boolean }
+export interface PublisherNameRow extends Named { publisherId: string | null; isOverride: boolean; inBooks: boolean }
 export interface PublisherRow extends Named { groupId: string | null }
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message) } }
@@ -62,6 +64,8 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
   } catch {
     throw new ApiError(0, '連不上伺服器，請檢查網路後再試一次')
   }
+  // 只在打開時檢查，用到一半不要把畫面換掉
+  if (path === '/me' && (res.ok || res.status === 401) && behind(res)) { updating.value = true; throw new ApiError(0, '系統更新中') }
   if (!res.ok) {
     const problem = await res.json().catch(() => null) as { detail?: string } | null
     throw new ApiError(res.status, problem?.detail ?? (res.status === 401 ? '登入已過期，請重新登入' : `伺服器錯誤（${res.status}）`))
@@ -76,8 +80,7 @@ export const api = {
   books: (p: Record<string, string | number | boolean | undefined>) => {
     const q = new URLSearchParams()
     for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== '') q.set(k, String(v))
-    // 部署時前端比後端早幾分鐘上線，舊後端的回應沒有 tags
-    return call<{ total: number; items: WorkRow[] }>('GET', `/books?${q}`).then((r) => ({ ...r, items: r.items.map((w) => ({ ...w, tags: w.tags ?? [] })) }))
+    return call<{ total: number; items: WorkRow[] }>('GET', `/books?${q}`)
   },
   /** 符合條件的全部。API 一次最多給 200 本 */
   allBooks: async (p: Record<string, string | number | boolean | undefined>) => {
@@ -103,12 +106,13 @@ export const api = {
   series: () => call<SeriesRow[]>('GET', '/series'),
   groupSeries: (ids: string[], mainName: string | null) => call<void>('POST', '/series/group', { ids, mainName }),
   mergeSeries: (ids: string[], name: string) => call<void>('POST', '/series/merge', { ids, name }),
-  editSeries: (id: string, e: Edit & { parentId: string | null; removeAliases: string[] }) => call<void>('PUT', `/series/${id}`, e),
+  editSeries: (id: string, e: Omit<Edit, 'aliases'> & { parentId: string | null; addAliases: string[]; removeAliases: string[] }) => call<void>('PUT', `/series/${id}`, e),
+  deleteSeries: (id: string) => call<void>('DELETE', `/series/${id}`),
   authors: () => call<{ names: AuthorNameRow[]; targets: Named[] }>('GET', '/authors'),
-  linkAuthors: (nameIds: string[], targetId: string | null, newName: string | null) => call<void>('POST', '/authors/link', { nameIds, targetId, newName }),
+  linkAuthors: (nameIds: string[], targetId: string | null, newName: string | null, aliases: string[] = []) => call<void>('POST', '/authors/link', { nameIds, targetId, newName, aliases }),
   editAuthor: (id: string, e: Edit) => call<void>('PUT', `/authors/${id}`, e),
   publishers: () => call<{ names: PublisherNameRow[]; targets: PublisherRow[]; groups: Named[] }>('GET', '/publishers'),
-  linkPublishers: (nameIds: string[], targetId: string | null, newName: string | null) => call<void>('POST', '/publishers/link', { nameIds, targetId, newName }),
+  linkPublishers: (nameIds: string[], targetId: string | null, newName: string | null, aliases: string[] = []) => call<void>('POST', '/publishers/link', { nameIds, targetId, newName, aliases }),
   groupPublishers: (nameIds: string[], groupName: string | null) => call<void>('POST', '/publishers/group', { nameIds, groupName }),
   editPublisher: (id: string, e: Edit) => call<void>('PUT', `/publishers/${id}`, e),
   editGroup: (id: string, e: Edit) => call<void>('PUT', `/publishers/groups/${id}`, e),

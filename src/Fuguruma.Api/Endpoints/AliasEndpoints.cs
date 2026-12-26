@@ -4,28 +4,34 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fuguruma.Api.Endpoints;
 
-/// <summary>TargetId：併到現有的人／出版社。NewName：建立新的。兩者都空：取消對應。</summary>
-public sealed record LinkInput(Guid[] NameIds, Guid? TargetId, string? NewName);
+/// <summary>TargetId：併到現有的人／出版社。NewName：建立新的。兩者都空：取消對應。Aliases 是自己輸入的別名，不用是書上出現過的。</summary>
+public sealed record LinkInput(Guid[] NameIds, Guid? TargetId, string? NewName, string[]? Aliases);
 /// <summary>GroupName 是空的：移出集團。</summary>
 public sealed record GroupInput(Guid[] NameIds, string? GroupName);
 /// <summary>修改現有的人、出版社或集團。只送有變動的名稱：清單只列自己藏書裡的，看不到的不能動到。</summary>
-public sealed record EditInput(string? Name, Guid[]? Add, Guid[]? Remove);
+public sealed record EditInput(string? Name, Guid[]? Add, Guid[]? Remove, string[]? Aliases);
 
 /// <summary>管理員改的是全體共用的預設值；其他人改的只影響自己（override）。</summary>
 public static class AliasEndpoints
 {
     public static void MapAliases(this RouteGroupBuilder api)
     {
-        api.MapGet("/authors", async (AppDb db, CancellationToken ct) => Results.Ok(new
+        api.MapGet("/authors", async (AppDb db, CancellationToken ct) =>
         {
-            // 只列自己藏書裡出現過的署名
-            names = await db.AuthorNamesEffective.Where(a => db.BookAuthors.Any(b => b.AuthorNameId == a.Id)).OrderBy(a => a.Name).ToListAsync(ct),
-            targets = await db.People.OrderBy(p => p.Name).ToListAsync(ct),
-        }));
+            // 只列自己藏書裡出現過的署名，和這些人的別名
+            var printed = db.AuthorNamesEffective.Where(a => db.BookAuthors.Any(b => b.AuthorNameId == a.Id));
+            var people = printed.Where(a => a.PersonId != null).Select(a => a.PersonId);
+            return Results.Ok(new
+            {
+                names = await db.AuthorNamesEffective.Where(a => printed.Any(x => x.Id == a.Id) || people.Contains(a.PersonId)).OrderBy(a => a.Name)
+                    .Select(a => new { a.Id, a.Name, a.PersonId, a.IsOverride, InBooks = db.BookAuthors.Any(b => b.AuthorNameId == a.Id) }).ToListAsync(ct),
+                targets = await db.People.OrderBy(p => p.Name).ToListAsync(ct),
+            });
+        });
 
         api.MapPost("/authors/link", async (LinkInput r, AppDb db, ICurrentUser me, CancellationToken ct) =>
         {
-            var ids = r.NameIds.Distinct().ToList();
+            var ids = r.NameIds.Union(await AuthorAliasesAsync(db, r.Aliases, ct)).ToList();
             var target = r.TargetId;
             if (target is null && r.NewName?.Trim() is { Length: > 0 } name)
             {
@@ -50,7 +56,7 @@ public static class AliasEndpoints
             if (r.Name?.Trim() is not { Length: > 0 } name) return Results.Problem("名稱不能空白", statusCode: 400);
             var person = await db.People.FirstOrDefaultAsync(p => p.Id == id, ct);
             if (person is null) return Results.NotFound();
-            var (add, remove) = (r.Add ?? [], r.Remove ?? []);
+            var (add, remove) = ((r.Add ?? []).Union(await AuthorAliasesAsync(db, r.Aliases, ct)).ToArray(), r.Remove ?? []);
 
             // 改成別人已經在用的名稱，就併過去
             var target = name == person.Name ? person : await db.People.FirstOrDefaultAsync(p => p.Name == name, ct);
@@ -89,16 +95,22 @@ public static class AliasEndpoints
             return Results.NoContent();
         });
 
-        api.MapGet("/publishers", async (AppDb db, CancellationToken ct) => Results.Ok(new
+        api.MapGet("/publishers", async (AppDb db, CancellationToken ct) =>
         {
-            names = await db.PublisherNamesEffective.Where(n => db.Books.Any(b => b.PublisherNameId == n.Id)).OrderBy(n => n.Name).ToListAsync(ct),
-            targets = await db.Publishers.OrderBy(p => p.Name).ToListAsync(ct),
-            groups = await db.PublisherGroups.OrderBy(g => g.Name).ToListAsync(ct),
-        }));
+            var printed = db.PublisherNamesEffective.Where(n => db.Books.Any(b => b.PublisherNameId == n.Id));
+            var publishers = printed.Where(n => n.PublisherId != null).Select(n => n.PublisherId);
+            return Results.Ok(new
+            {
+                names = await db.PublisherNamesEffective.Where(n => printed.Any(x => x.Id == n.Id) || publishers.Contains(n.PublisherId)).OrderBy(n => n.Name)
+                    .Select(n => new { n.Id, n.Name, n.PublisherId, n.IsOverride, InBooks = db.Books.Any(b => b.PublisherNameId == n.Id) }).ToListAsync(ct),
+                targets = await db.Publishers.OrderBy(p => p.Name).ToListAsync(ct),
+                groups = await db.PublisherGroups.OrderBy(g => g.Name).ToListAsync(ct),
+            });
+        });
 
         api.MapPost("/publishers/link", async (LinkInput r, AppDb db, ICurrentUser me, CancellationToken ct) =>
         {
-            var ids = r.NameIds.Distinct().ToList();
+            var ids = r.NameIds.Union(await PublisherAliasesAsync(db, r.Aliases, ct)).ToList();
             var target = r.TargetId;
             if (target is null && r.NewName?.Trim() is { Length: > 0 } name)
             {
@@ -123,7 +135,7 @@ public static class AliasEndpoints
             if (r.Name?.Trim() is not { Length: > 0 } name) return Results.Problem("名稱不能空白", statusCode: 400);
             var publisher = await db.Publishers.FirstOrDefaultAsync(p => p.Id == id, ct);
             if (publisher is null) return Results.NotFound();
-            var (add, remove) = (r.Add ?? [], r.Remove ?? []);
+            var (add, remove) = ((r.Add ?? []).Union(await PublisherAliasesAsync(db, r.Aliases, ct)).ToArray(), r.Remove ?? []);
 
             var target = name == publisher.Name ? publisher : await db.Publishers.FirstOrDefaultAsync(p => p.Name == name, ct);
             if (me.IsAdmin)
@@ -193,6 +205,31 @@ public static class AliasEndpoints
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
+    }
+
+    private static string[] Clean(string[]? names) => [.. (names ?? []).Select(n => n.Trim()).Where(n => n != "").Distinct()];
+
+    /// <summary>別名和書上的署名放在同一張表，只是沒有書使用。已經有的就用原本那筆。</summary>
+    private static async Task<List<Guid>> AuthorAliasesAsync(AppDb db, string[]? aliases, CancellationToken ct)
+    {
+        var names = Clean(aliases);
+        if (names.Length == 0) return [];
+        var rows = await db.AuthorNames.Where(a => names.Contains(a.Name)).ToListAsync(ct);
+        var fresh = names.Except(rows.Select(a => a.Name)).Select(n => new AuthorName { Name = n }).ToList();
+        db.AuthorNames.AddRange(fresh);
+        await db.SaveChangesAsync(ct);   // 後面會從 view 讀，要先存
+        return [.. rows.Concat(fresh).Select(a => a.Id)];
+    }
+
+    private static async Task<List<Guid>> PublisherAliasesAsync(AppDb db, string[]? aliases, CancellationToken ct)
+    {
+        var names = Clean(aliases);
+        if (names.Length == 0) return [];
+        var rows = await db.PublisherNames.Where(n => names.Contains(n.Name)).ToListAsync(ct);
+        var fresh = names.Except(rows.Select(n => n.Name)).Select(n => new PublisherName { Name = n }).ToList();
+        db.PublisherNames.AddRange(fresh);
+        await db.SaveChangesAsync(ct);
+        return [.. rows.Concat(fresh).Select(n => n.Id)];
     }
 
     /// <summary>集團掛在出版社上。group 是 null 就移出集團。呼叫端負責儲存。</summary>

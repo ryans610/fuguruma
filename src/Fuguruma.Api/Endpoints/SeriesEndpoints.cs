@@ -5,8 +5,8 @@ namespace Fuguruma.Api.Endpoints;
 
 /// <summary>MainName 是空的：移出主系列。有給就只當名稱用，和勾選的系列同名也沒有關係。</summary>
 public sealed record SeriesGroupInput(Guid[] Ids, string? MainName);
-/// <summary>Add、Remove 是直接底下的系列。</summary>
-public sealed record SeriesInput(string? Name, Guid? ParentId, Guid[]? Add, Guid[]? Remove, string[]? RemoveAliases);
+/// <summary>Add、Remove 是直接底下的系列。AddAliases 是自己輸入的別名。</summary>
+public sealed record SeriesInput(string? Name, Guid? ParentId, Guid[]? Add, Guid[]? Remove, string[]? RemoveAliases, string[]? AddAliases);
 public sealed record SeriesMergeInput(Guid[] Ids, string? Name);
 
 /// <summary>list_series 的一列。Count 包含底下各層，Own 只算直接屬於這個系列的。</summary>
@@ -18,7 +18,7 @@ public sealed class SeriesRow
     public bool IsMain { get; set; }
     public long Count { get; set; }
     public long Own { get; set; }
-    /// <summary>合併進來的舊名稱。</summary>
+    /// <summary>合併進來的舊名稱和自己輸入的別名。</summary>
     public string[] Aliases { get; set; } = [];
 }
 
@@ -71,7 +71,21 @@ public static class SeriesEndpoints
             if (!all.TryGetValue(id, out var series)) return Results.NotFound();
             if (r.ParentId is { } parent && !all.ContainsKey(parent)) return Results.Problem("找不到上層系列", statusCode: 400);
             if (r.ParentId == id) return Results.Problem("上層系列不能同時在底下", statusCode: 400);
-            if (all.Values.Any(s => s.Name == name && s.IsMain == series.IsMain && s != series)) return Results.Problem($"已經有「{name}」這個系列", statusCode: 409);
+            var typed = (r.AddAliases ?? []).Select(a => a.Trim()).Where(a => a != "" && a != name).Distinct().ToList();
+            var used = await db.SeriesAliases.Where(a => typed.Contains(a.Name)).ToListAsync(ct);
+
+            // 名稱被沒有書的系列占住時，直接接收過來，它的別名也一起
+            var emptied = new List<Guid>();
+            foreach (var same in all.Values.Where(s => s != series && ((s.Name == name && s.IsMain == series.IsMain) || (typed.Contains(s.Name) && !s.IsMain))).ToList())
+            {
+                if (same.IsMain || same.Id == r.ParentId || (r.Add ?? []).Contains(same.Id) || await db.Books.AnyAsync(b => b.SeriesId == same.Id, ct))
+                    return Results.Problem($"已經有「{same.Name}」這個系列，要放在一起請勾選兩個系列後合併", statusCode: 409);
+                emptied.Add(same.Id);
+            }
+            if (used.FirstOrDefault(a => a.SeriesId != id && !emptied.Contains(a.SeriesId)) is { } taken)
+                return Results.Problem($"「{taken.Name}」已經是「{all[taken.SeriesId].Name}」的別名", statusCode: 409);
+            foreach (var x in emptied) all.Remove(x);
+
             series.Name = name;
             if (r.ParentId != series.ParentId) series.ParentId = r.ParentId is { } p ? (await MainAsync(db, all, all[p], ct)).Id : null;
             foreach (var s in (r.Remove ?? []).Where(all.ContainsKey).Select(x => all[x]).Where(s => s.ParentId == id)) s.ParentId = null;
@@ -82,6 +96,23 @@ public static class SeriesEndpoints
             db.SeriesAliases.RemoveRange(await db.SeriesAliases.Where(a => a.SeriesId == id && aliases.Contains(a.Name)).ToListAsync(ct));
             // 改動的關係都連著這個系列或它的主系列，所以繞成一圈的話一定會經過其中一個
             if (IsAbove(all, series, series) || IsAbove(all, main, main)) return Results.Problem("上層系列不能同時在底下", statusCode: 400);
+            RemoveEmpty(db, all);
+            if (all.ContainsKey(id)) db.SeriesAliases.AddRange(typed.Except(used.Select(a => a.Name)).Select(a => new SeriesAlias { Name = a, SeriesId = id }));
+            if (emptied.Count > 0)
+            {
+                await db.SeriesAliases.Where(a => emptied.Contains(a.SeriesId)).ExecuteUpdateAsync(a => a.SetProperty(x => x.SeriesId, id), ct);
+                await db.Series.Where(s => emptied.Contains(s.Id)).ExecuteDeleteAsync(ct);
+            }
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        api.MapDelete("/series/{id:guid}", async (Guid id, AppDb db, CancellationToken ct) =>
+        {
+            var all = await db.Series.ToDictionaryAsync(s => s.Id, ct);
+            if (!all.Remove(id, out var series)) return Results.NotFound();
+            if (all.Values.Any(s => s.ParentId == id) || await db.Books.AnyAsync(b => b.SeriesId == id, ct)) return Results.Problem("這個系列還有書，不能刪除", statusCode: 409);
+            db.Series.Remove(series);
             RemoveEmpty(db, all);
             await db.SaveChangesAsync(ct);
             return Results.NoContent();

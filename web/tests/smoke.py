@@ -68,10 +68,10 @@ WORKS = [
     work('w3', '山徑筆記', '陳志文', None, None, 'unread', 'ebook', [edition('b4', '山徑筆記', 'ebook', 'Readmoo 讀墨', '綠野書房')]),
 ]
 SIMILAR = [dict(workA='w3', titleA='山徑筆記', infoA='電子書・綠野書房', workB='w9', titleB='山徑筆記（二版）：在雲裡走路', infoB='紙本・2025/12')]
-AUTHORS = dict(names=[dict(id='a1', name='筆名甲', personId='p1', isOverride=False), dict(id='a2', name='林靜', personId=None, isOverride=False),
-                      dict(id='a3', name='Lin Ching', personId=None, isOverride=False)], targets=[dict(id='p1', name='測試作家')])
-PUBLISHERS = dict(names=[dict(id='n1', name='青空文化', publisherId='u1', isOverride=False), dict(id='n2', name='青空出版', publisherId='u1', isOverride=False),
-                         dict(id='n3', name='綠野書房', publisherId='u2', isOverride=False), dict(id='n4', name='山海社', publisherId=None, isOverride=False)],
+AUTHORS = dict(names=[dict(id='a1', name='筆名甲', personId='p1', isOverride=False, inBooks=True), dict(id='a2', name='林靜', personId=None, isOverride=False, inBooks=True),
+                      dict(id='a3', name='Lin Ching', personId=None, isOverride=False, inBooks=True), dict(id='a4', name='甲仔', personId='p1', isOverride=False, inBooks=False)], targets=[dict(id='p1', name='測試作家')])
+PUBLISHERS = dict(names=[dict(id='n1', name='青空文化', publisherId='u1', isOverride=False, inBooks=True), dict(id='n2', name='青空出版', publisherId='u1', isOverride=False, inBooks=True),
+                         dict(id='n3', name='綠野書房', publisherId='u2', isOverride=False, inBooks=True), dict(id='n4', name='山海社', publisherId=None, isOverride=False, inBooks=True)],
                   targets=[dict(id='u1', name='青空文化', groupId='g1'), dict(id='u2', name='綠野書房', groupId='g1')], groups=[dict(id='g1', name='大集團'), dict(id='g2', name='沒人用')])
 SERIES = [dict(id='s5', name='大宇宙', parentId='s4', isMain=False, count=1, aliases=[]), dict(id='s1', name='星海系列', parentId='s4', isMain=False, count=2, aliases=['星海舊名']), dict(id='s2', name='空的系列', parentId=None, isMain=False, count=0, aliases=[]),
           dict(id='s3', name='山徑系列', parentId=None, isMain=False, count=1, aliases=[]), dict(id='s4', name='大宇宙', parentId=None, isMain=True, count=3, aliases=[])]
@@ -162,6 +162,30 @@ def test_update(browser):
     g.click('.update'); g.wait_for_selector('.update', state='detached'); g.wait_for_selector('.tabs'); ok('更新：點了就重新載入', True)
     g.goto(URL + '/privacy'); ok('更新：隱私權政策不會被 service worker 換成首頁', g.evaluate('!!navigator.serviceWorker.controller') and g.locator('h1:has-text("隱私權政策")').count() == 1)
     ok('隱私權政策：320px 不會橫向捲動', g.evaluate('document.documentElement.scrollWidth') == 320)
+    ctx.close()
+
+
+def test_version(browser):
+    """API 還沒換成新版時的等待畫面"""
+    ctx = browser.new_context(viewport=dict(width=390, height=844), service_workers='block'); ctx.set_default_timeout(12000)
+    version = dict(api=None); asked = []
+    def page(route):
+        r = route.fetch(); route.fulfill(response=r, body=r.text().replace('name="api-version" content=""', 'name="api-version" content="new.200"'))
+    def answer(route):
+        path = route.request.url.split('/api')[1]; asked.append(path)
+        head = {'x-version': version['api']} if version['api'] else {}
+        if path == '/health': return route.fulfill(json=dict(ok=True), headers=head)
+        if path == '/me': return route.fulfill(json=dict(name='測試', isAdmin=True), headers=head)
+        api(route)
+    ctx.route(URL + '/', page); ctx.route('**/api/**', answer)
+    g = ctx.new_page()
+    for old in (None, 'old.100'):
+        version['api'] = old; asked.clear(); g.goto(URL + '/'); g.wait_for_selector('text=系統更新中'); g.wait_for_timeout(300)
+        ok(f'更新中：API 比較舊（{old}）時只顯示等待畫面，不讀資料', asked == ['/me'] and g.locator('nav').count() == 0, asked)
+    g.screenshot(path=str(SHOTS / '39-更新中.png'))
+    version['api'] = 'new.200'; g.wait_for_selector('.tabs'); ok('更新中：API 換好後自動繼續', '/health' in asked and g.locator('text=系統更新中').count() == 0)
+    for fine in ('new.100', 'newer.300'):
+        version['api'] = fine; g.goto(URL + '/'); g.wait_for_selector('.tabs'); ok(f'更新中：API 相同或更新（{fine}）時照常使用', True)
     ctx.close()
 
 
@@ -422,15 +446,24 @@ def test_app(browser, readmoo_file):
     g.goto(URL + '/names'); g.wait_for_selector('.checks li'); g.click('.checks label >> nth=1'); g.click('.checks label >> nth=2'); shot('8-代表名稱')
     ok('整理：代表名稱列出勾選的名稱', g.locator('.names .check').all_inner_texts() == ['林靜', 'Lin Ching', '其他，自行輸入'])
     g.click('.names >> text=Lin Ching'); g.click('.sheet .primary'); g.wait_for_selector('.sheet', state='detached')
-    ok('整理：選一個當代表名稱', sent[-1] == ('POST', '/authors/link', dict(nameIds=['a2', 'a3'], targetId=None, newName='Lin Ching')))
+    ok('整理：選一個當代表名稱', sent[-1] == ('POST', '/authors/link', dict(nameIds=['a2', 'a3'], targetId=None, newName='Lin Ching', aliases=[])))
     g.click('.checks label >> nth=1'); g.click('.names >> text=其他'); g.fill('.names input[list]', '測試作家'); g.click('.sheet .primary'); g.wait_for_selector('.sheet', state='detached')
-    ok('整理：自行輸入，和現有的同名就併過去', sent[-1] == ('POST', '/authors/link', dict(nameIds=['a2'], targetId='p1', newName=None)))
+    ok('整理：自行輸入，和現有的同名就併過去', sent[-1] == ('POST', '/authors/link', dict(nameIds=['a2'], targetId='p1', newName=None, aliases=[])))
     g.fill('input[type=search]', 'lin'); ok('整理：篩選名稱', g.locator('.checks li').count() == 1)
     g.click('[aria-label=清除]'); ok('整理：X 清空篩選', g.locator('.checks li').count() == 3)
     g.click('.entries button:has-text("測試作家")'); g.wait_for_selector('.page')
     g.fill('.page input[type=search]', '林'); g.click('.page [aria-label="加入 林靜"]'); g.click('.page [aria-label="移出 筆名甲"]'); g.click('.page .names >> text=林靜'); shot('9-編輯')
     g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
-    ok('整理：編輯同一人', sent[-1] == ('PUT', '/authors/p1', dict(name='林靜', add=['a2'], remove=['a1'])), sent[-1])
+    ok('整理：編輯同一人', sent[-1] == ('PUT', '/authors/p1', dict(name='林靜', add=['a2'], remove=['a1'], aliases=[])), sent[-1])
+    g.fill('main input[type=search]', '甲仔'); ok('別名：用別名找得到書上的名稱，別名本身不列在勾選清單', [t.split('\n')[0] for t in g.locator('.checks li label').all_inner_texts()] == ['筆名甲'], g.locator('.checks li').all_inner_texts()); g.click('[aria-label=清除]')
+    g.click('.entries button:has-text("測試作家")'); g.wait_for_selector('.page'); ok('別名：編輯畫面標出哪些是別名', '甲仔（別名）' in g.locator('.page .pick').first.inner_text())
+    box = '.page input[type=search]'; before = len(sent)
+    g.fill(box, '新別名'); g.press(box, 'Enter'); g.fill(box, '林靜'); ok('別名：書上已經有的名稱不當成新別名', g.locator('.page .fresh').count() == 0); g.fill(box, '第二個'); g.click('.page .fresh')
+    ok('別名：Enter 加入但不送出表單，也能選來當代表名稱', len(sent) == before and '新別名' in g.locator('.page .names').inner_text()); shot('35-輸入別名')
+    g.click('.page [aria-label="移出 第二個"]'); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
+    ok('別名：送出輸入的別名', sent[-1] == ('PUT', '/authors/p1', dict(name='測試作家', add=[], remove=[], aliases=['新別名'])), sent[-1])
+    g.click('[aria-label="編輯 林靜"]'); g.wait_for_selector('.page'); g.fill(box, 'Ching'); g.click('.page .fresh'); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
+    ok('別名：還沒對應的名稱也能直接加別名', sent[-1] == ('POST', '/authors/link', dict(nameIds=['a2'], targetId=None, newName='林靜', aliases=['Ching'])), sent[-1])
 
     sections = lambda: g.locator('main > section').all_inner_texts()
     g.click('.segment >> text=出版社'); g.wait_for_selector('text=山海社')
@@ -443,9 +476,9 @@ def test_app(browser, readmoo_file):
     g.click('.checks label >> nth=2'); g.click('.sheet >> text=移出集團'); g.wait_for_selector('.sheet', state='detached')
     ok('整理：移出集團', sent[-1] == ('POST', '/publishers/group', dict(nameIds=['n3'], groupName=None)))
     g.click('.entries button:has-text("大集團")'); g.click('.page [aria-label="移出 青空文化"]'); g.fill('.page label input >> nth=0', '新集團'); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
-    ok('整理：編輯集團，移出的出版社換成所有名稱', sent[-1] == ('PUT', '/publishers/groups/g1', dict(name='新集團', add=[], remove=['n1', 'n2'])), sent[-1])
+    ok('整理：編輯集團，移出的出版社換成所有名稱', sent[-1] == ('PUT', '/publishers/groups/g1', dict(name='新集團', add=[], remove=['n1', 'n2'], aliases=[])), sent[-1])
     g.click('.entries button:has-text("青空出版")'); g.click('.page >> text=全部移出'); g.wait_for_selector('.page', state='detached')
-    ok('整理：同一家全部移出', sent[-1] == ('PUT', '/publishers/u1', dict(name='青空文化', add=[], remove=['n1', 'n2'])), sent[-1])
+    ok('整理：同一家全部移出', sent[-1] == ('PUT', '/publishers/u1', dict(name='青空文化', add=[], remove=['n1', 'n2'], aliases=[])), sent[-1])
 
     g.click('.segment >> text=系列'); g.wait_for_selector('.entries'); shot('10-系列整理')
     ok('整理：系列照層次列出', g.locator('.entries button').all_inner_texts() == ['大宇宙\n3 本', '大宇宙\n1 本', '星海系列\n2 本'], g.locator('.entries button').all_inner_texts())
@@ -461,8 +494,12 @@ def test_app(browser, readmoo_file):
     g.click('.entries button >> nth=0'); ok('整理：同名的系列和其他的一樣，可以移出', [t.split() for t in g.locator('.page .pick li').all_inner_texts()] == [['大宇宙', '移出'], ['星海系列', '移出']], g.locator('.page .pick li').all_inner_texts()); shot('18-編輯主系列'); g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
     g.click('.entries button:has-text("星海系列")'); ok('整理：上層系列不能選自己', g.locator('.page select option').all_inner_texts() == ['沒有', '空的系列', '山徑系列', '大宇宙'], g.locator('.page select option').all_inner_texts())
     g.fill('.page input[type=search]', '大宇宙'); found = g.locator('.page li:has([aria-label^="加入 "])').all_inner_texts(); ok('整理：不能把自己的上層加到底下，同名的系列可以', len(found) == 1 and '目前在「大宇宙」底下' in found[0], found)
+    g.fill('.page [aria-label=新別名]', 'Stars'); g.press('.page [aria-label=新別名]', 'Enter'); g.fill('.page [aria-label=新別名]', '忘了按加入'); shot('36-系列別名')
     g.click('.page [aria-label="移除 星海舊名"]'); g.select_option('.page select', 's3'); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
-    ok('整理：編輯系列', sent[-1] == ('PUT', '/series/s1', dict(name='星海系列', add=[], remove=[], parentId='s3', removeAliases=['星海舊名'])), sent[-1])
+    ok('整理：編輯系列', sent[-1] == ('PUT', '/series/s1', dict(name='星海系列', add=[], remove=[], parentId='s3', addAliases=['Stars', '忘了按加入'], removeAliases=['星海舊名'])), sent[-1])
+    ok('整理：沒有書的系列也列出來', '沒有書' in g.locator('.checks li:has-text("空的系列")').inner_text())
+    g.click('[aria-label="編輯 山徑系列"]'); ok('整理：有書的系列沒有刪除鈕', g.locator('.page >> text=刪除這個系列').count() == 0); g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
+    g.click('[aria-label="編輯 空的系列"]'); g.click('.page >> text=刪除這個系列'); g.wait_for_selector('.page', state='detached'); ok('整理：刪除沒有書的系列', sent[-1][:2] == ('DELETE', '/series/s2'), sent[-1])
 
     g.click('.segment >> text=標籤'); g.click('.entries button:has-text("散文")'); g.fill('.page form input', '科幻'); ok('標籤：改成現有名稱時提醒會合併', g.locator('.page .notice').count() == 1); shot('15-標籤')
     g.click('.page .primary'); g.wait_for_selector('.page', state='detached'); ok('標籤：改名', sent[-1] == ('POST', '/tags/rename', dict(name='散文', newName='科幻')))
@@ -474,15 +511,19 @@ def test_app(browser, readmoo_file):
 
     palette = lambda: g.evaluate('document.documentElement.dataset.palette')
     g.goto(URL + '/settings'); g.wait_for_selector('.themes'); ok('主題：預設朱印', palette() == 'shuin'); shot('4-設定')
+    g.click('.steps summary'); g.locator('.steps').scroll_into_view_if_needed(); g.locator('.steps').screenshot(path=str(SHOTS / '37-安裝iOS.png')); ok('安裝：iPhone 的步驟有圖', g.locator('.steps svg').count() == 3 and '加入主畫面' in g.locator('.steps').inner_text())
+    g.click('.steps >> text=Android'); g.locator('.steps').screenshot(path=str(SHOTS / '38-安裝Android.png')); ok('安裝：Android 的步驟有圖', g.locator('.steps svg').count() == 3 and '安裝並建立捷徑' in g.locator('.steps').inner_text())
+    g.evaluate("() => { const e = new Event('beforeinstallprompt', { cancelable: true }); e.prompt = async () => { window.prompted = true }; dispatchEvent(e) }"); g.click('text=安裝到這台裝置')
+    ok('安裝：Chrome 可以直接安裝，按過就收起來', g.evaluate('window.prompted') and g.locator('text=安裝到這台裝置').count() == 0)
     g.click('.themes >> text=桜鼠'); g.reload(); g.wait_for_selector('.themes'); ok('主題：重新整理後還記得', palette() == 'sakuranezu')
     before = g.evaluate("document.querySelector('meta[name=theme-color]').content"); g.emulate_media(color_scheme='dark'); g.wait_for_timeout(200)
     ok('主題：深色模式會換狀態列顏色', before != g.evaluate("document.querySelector('meta[name=theme-color]').content"))
     dark = lambda: g.evaluate("getComputedStyle(document.body).backgroundColor") != 'rgb(247, 242, 244)'
-    ok('深淺：預設跟隨系統', dark() and g.locator('.segment label:has(:checked)').inner_text() == '跟隨系統'); shot('11-設定深色')
+    ok('深淺：預設跟隨系統', dark() and g.locator('.themes + .segment label:has(:checked)').inner_text() == '跟隨系統'); shot('11-設定深色')
     g.click('.segment >> text=淺色'); g.reload(); g.wait_for_selector('.themes'); ok('深淺：手機是深色也能固定淺色', not dark())
     g.click('.segment >> text=深色'); g.emulate_media(color_scheme='light'); g.reload(); g.wait_for_selector('.themes'); ok('深淺：手機是淺色也能固定深色', dark())
     g.goto(URL + '/?book=w1'); g.wait_for_selector('.page dl'); shot('12-詳細資料深色')
-    g.goto(URL + '/settings'); g.click('.segment >> text=跟隨系統'); ok('深淺：改回跟隨系統', not dark())
+    g.goto(URL + '/settings'); g.click('.steps summary'); g.locator('.steps').screenshot(path=str(SHOTS / '40-安裝深色.png')); g.click('.segment >> text=跟隨系統'); ok('深淺：改回跟隨系統', not dark())
 
     g.set_viewport_size(dict(width=320, height=640))
     for path in ('/', '/?view=series', '/scan', '/names', '/import', '/settings'):
@@ -509,6 +550,7 @@ if __name__ == '__main__':
         with sync_playwright() as p:
             browser = p.chromium.launch(args=['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', f'--use-file-for-fake-video-capture={camera}'])
             test_update(browser)
+            test_version(browser)
             test_loading(browser)
             test_wide(browser)
             test_app(browser, test_exporter(browser))

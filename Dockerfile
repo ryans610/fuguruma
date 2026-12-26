@@ -17,5 +17,7 @@ LABEL org.opencontainers.image.description="含國家圖書館「臺灣出版新
 COPY --from=ncl /ncl.db /data/ncl.db
 WORKDIR /app
 COPY --from=build /app .
+ARG APP_VERSION=
+ENV APP_VERSION=${APP_VERSION}
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "Fuguruma.Api.dll"]

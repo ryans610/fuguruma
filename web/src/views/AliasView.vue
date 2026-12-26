@@ -13,7 +13,7 @@ import SeriesGroups from '../components/SeriesGroups.vue'
 import TagNames from '../components/TagNames.vue'
 import { mayLeave } from '../unsaved'
 
-interface Row extends Named { targetId: string | null; isOverride: boolean }
+interface Row extends Named { targetId: string | null; isOverride: boolean; inBooks: boolean }
 const isAdmin = inject<Ref<boolean>>('isAdmin')!
 const tab = ref<'authors' | 'publishers' | 'series' | 'tags' | 'works'>(useRoute().query.tab === 'works' ? 'works' : 'authors')
 const tabs = { authors: '作者', publishers: '出版社', series: '系列', tags: '標籤', works: '版本' } as const
@@ -53,7 +53,12 @@ watch(tab, () => { reset(); mode.value = 'same'; filter.value = ''; names.value 
 
 const targetName = (id: string | null) => targets.value.find((t) => t.id === id)?.name
 const groupName = (id: string | null) => { const t = targets.value.find((t) => t.id === id); return groups.value.find((g) => g.id === t?.groupId)?.name }
-const shown = computed(() => { const q = filter.value.trim().toLowerCase(); return names.value.filter((n) => !q || n.name.toLowerCase().includes(q) || targetName(n.targetId)?.toLowerCase().includes(q) || groupName(n.targetId)?.toLowerCase().includes(q)) })
+/** 書上的名稱。用別名、代表名稱或集團都找得到 */
+const shown = computed(() => {
+  const q = filter.value.trim().toLowerCase(), has = (s?: string) => !!s?.toLowerCase().includes(q)
+  const byAlias = new Set(names.value.filter((n) => has(n.name)).map((n) => n.targetId))
+  return names.value.filter((n) => n.inBooks && (!q || has(n.name) || (n.targetId && byAlias.has(n.targetId)) || has(targetName(n.targetId)) || has(groupName(n.targetId))))
+})
 const linked = computed(() => targets.value.map((t) => ({ ...t, names: names.value.filter((n) => n.targetId === t.id) })).filter((t) => t.names.length))
 // 只有自己一個、名稱又相同的，不算整理結果（例如設集團時替名稱建立的同名出版社）
 const merged = computed(() => linked.value.filter((t) => t.names.some((n) => n.name !== t.name)))
@@ -62,22 +67,25 @@ const grouped = computed(() => groups.value.map((g) => ({ ...g, members: linked.
 const choices = computed(() => { const p = names.value.filter((n) => picked.has(n.id)); return [...new Set([...p.map((n) => targetName(n.targetId)), ...p.map((n) => n.name)])].filter((x) => x !== undefined) })
 
 // 編輯已經設定好的一組。集團的成員是出版社，但 API 用書上的名稱指定
-const editing = ref<{ id: string; name: string; group: boolean } | null>(null)
-const members = computed(() => { const e = editing.value; return !e ? [] : e.group ? linked.value.filter((t) => t.groupId === e.id) : names.value.filter((n) => n.targetId === e.id) })
+// only：還沒對應的名稱，儲存時才建立
+const editing = ref<{ id: string; name: string; group: boolean; only?: boolean } | null>(null)
+const members = computed(() => { const e = editing.value; return !e ? [] : e.group ? linked.value.filter((t) => t.groupId === e.id) : names.value.filter((n) => (e.only ? n.id : n.targetId) === e.id).map((n) => ({ ...n, sub: n.inBooks ? undefined : '別名' })) })
 const candidates = computed(() => {
   const e = editing.value
   if (!e) return []
-  return names.value.filter((n) => (e.group ? targets.value.find((t) => t.id === n.targetId)?.groupId : n.targetId) !== e.id).map((n) => {
+  return names.value.filter((n) => (e.group ? targets.value.find((t) => t.id === n.targetId)?.groupId : e.only ? n.id : n.targetId) !== e.id).map((n) => {
     const now = e.group ? groupName(n.targetId) : targetName(n.targetId)
     return { id: n.id, name: n.name, sub: now && now !== n.name ? `目前是「${now}」` : undefined }
   })
 })
 function save(e: Edit) {
-  const { id, group } = editing.value!
+  const { id, group, only } = editing.value!
+  if (only) return linkTo([id, ...e.add].filter((x) => !e.remove.includes(x)), e.name, e.aliases)
   if (!group) return (tab.value === 'authors' ? api.editAuthor : api.editPublisher)(id, e)
   return api.editGroup(id, { ...e, remove: names.value.filter((n) => n.targetId && e.remove.includes(n.targetId)).map((n) => n.id) })
 }
 
+const editName = (n: Row) => edit(n.targetId ? { id: n.targetId, name: targetName(n.targetId) ?? n.name, group: false } : { id: n.id, name: n.name, group: false, only: true })
 function edit(e: NonNullable<typeof editing.value>) { if (mayLeave()) editing.value = e }
 /** 最寬時清單和編輯畫面並排，勾選別的就收起編輯 */
 function tick(e: MouseEvent) { if (editing.value) { if (mayLeave()) editing.value = null; else e.preventDefault() } }
@@ -91,12 +99,12 @@ async function act(work: () => Promise<void>) {
   error.value = ''
   try { await work(); reset(); await load() } catch (e) { error.value = messageOf(e) } finally { busy.value = false }
 }
-function link(clear = false) {
-  const name = goal.value.trim()
-  // 名稱和現有的完全相同就併過去，否則建立新的
-  const existing = clear ? null : targets.value.find((t) => t.name === name)
-  return act(() => (tab.value === 'authors' ? api.linkAuthors : api.linkPublishers)([...picked], existing?.id ?? null, clear || existing ? null : name))
+/** name 和現有的完全相同就併過去，否則建立新的。null 是取消對應 */
+function linkTo(ids: string[], name: string | null, aliases?: string[]) {
+  const existing = name === null ? undefined : targets.value.find((t) => t.name === name)
+  return (tab.value === 'authors' ? api.linkAuthors : api.linkPublishers)(ids, existing?.id ?? null, existing ? null : name, aliases)
 }
+const link = (clear = false) => act(() => linkTo([...picked], clear ? null : goal.value.trim()))
 const group = (clear = false) => act(() => api.groupPublishers([...picked], clear ? null : groupGoal.value.trim()))
 </script>
 
@@ -110,7 +118,7 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
     <SeriesGroups v-else-if="tab === 'series'" />
     <TagNames v-else-if="tab === 'tags'" />
     <template v-else>
-      <p class="hint">勾選其實是{{ word.one }}的名稱，再指定一個代表名稱。{{ tab === 'publishers' && isAdmin ? '同一個集團的出版社也在這裡一起勾選。' : '' }}{{ isAdmin ? '你的設定會套用到所有人。' : '你的設定只影響自己。' }}</p>
+      <p class="hint">勾選其實是{{ word.one }}的名稱，再指定一個代表名稱。點「編輯」可以加上書上沒有的別名，搜尋時用別名也找得到。{{ tab === 'publishers' && isAdmin ? '同一個集團的出版社也在這裡一起勾選。' : '' }}{{ isAdmin ? '你的設定會套用到所有人。' : '你的設定只影響自己。' }}</p>
       <p v-if="error" role="alert">{{ error }}</p>
 
       <section v-if="grouped.length">
@@ -148,6 +156,7 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
               <span v-if="groupName(n.targetId)" class="sub">{{ groupLabel(groupName(n.targetId)!) }}</span>
               <span v-if="n.isOverride" class="sub">（只有你）</span>
             </label>
+            <button class="quiet" :aria-label="`編輯 ${n.name}`" @click="editName(n)">編輯</button>
           </li>
         </ul>
         <p v-if="!loaded && !error" class="empty loading">載入中…</p>
@@ -171,7 +180,7 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
       <DockHint v-else-if="!editing"><p>勾選名稱後在這裡設定，或點已經設定好的一組來編輯。</p></DockHint>
 
       <GroupEditor v-if="editing" :key="editing.id" :title="editing.group ? '編輯集團' : `編輯${word.one}`" :name="editing.name" :name-label="editing.group ? '集團名稱' : '代表名稱'"
-        :options="editing.group ? undefined : targets.map((t) => t.name)" :members="members" :member-label="editing.group ? '出版社' : '名稱'" :candidates="candidates" :save="save"
+        :options="editing.group ? undefined : targets.map((t) => t.name)" :members="members" :member-label="editing.group ? '出版社' : '名稱'" :candidates="candidates" :typed="!editing.group" :save="save"
         @close="editing = null" @saved="editing = null; load()" />
     </template>
   </main>

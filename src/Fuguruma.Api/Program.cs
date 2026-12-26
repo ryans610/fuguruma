@@ -56,6 +56,10 @@ if (cfg["PublicOrigin"] is { Length: > 0 } origin)
     });
 }
 
+// 前端用這個判斷 API 換成新版了沒，見 web/src/version.ts
+if (cfg["APP_VERSION"] is { Length: > 0 } version)
+    app.Use((ctx, next) => { ctx.Response.Headers["X-Version"] = version; return next(); });
+
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseAuthentication();

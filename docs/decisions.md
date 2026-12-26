@@ -202,11 +202,23 @@ book ─ book_author ─ author_name ─ person
 - **Tags belong to the work**, like reading status, so all editions share them. There is no tag table: a tag exists only while a book uses it.
 - **Each copy has its own note** (`copy.note`), for things true of one physical book only, such as a misprint or a signature. Tags cover all editions and `book.note` covers everything with the same ISBN, so neither can tell a misprint from a corrected copy. The copy note is searchable. An edit that leaves it out keeps the old value, because a cached older frontend does not send it.
 - **Editing a book updates its copies in place** instead of recreating them, so an imported copy keeps its Readmoo ID and is still recognized on the next import.
-- **Editing an alias sends only the changes, never the full member list.** The lists show only names from the user's own books, so a full list would remove names used only by others.
+- **Editing an alias sends only the changes, never the full member list.** The lists show only names from the user's own books and the aliases of those people and publishers, so a full list would remove names used only by others.
+- **Typed aliases use the same tables as printed names.** An alias that is on no book is an `author_name` or `publisher_name` row without books, so search and personal overrides work as they are. For series it is a `series_alias` row, the same as a name left by a merge.
+- **A series without books is kept, but does not block its name.** Deleting it automatically would also lose its aliases and place in the tree while books are being moved. It is listed as having no books and can be deleted. Another series can be renamed to its name and takes over its aliases.
 - **A regular user can leave a shared mapping** by pointing the name at a person or publisher that stands for itself, because an override cannot be empty.
 - **Reading status belongs to the work.** Finishing the paper book also counts for the ebook. Linking keeps the furthest progress, and after a split each keeps its own.
 - **Editions are not merged automatically**, because similar titles do not mean the same book. Volumes marked （上） and （下） are excluded.
 - **The same ISBN never creates a second book**, only another copy.
+
+## Deployment: the frontend waits for the API
+
+A push deploys the frontend in about 1 minute and the API in about 4. In between, the old API ignores fields it does not know, so what the user types there would be lost without an error.
+
+- The frontend build and the API image both carry `<git hash of src>.<commit time>`, as a meta tag and as the `X-Version` header. When the app opens and the API is older, it shows a waiting screen and asks `/api/health` every 8 seconds, which does not touch the database.
+- A different hash with a newer time means the frontend is the old one. It keeps working, so API changes must stay compatible with the previous frontend.
+- Only checked when the app opens. A page already in use still runs the old frontend, which matches the old API, and replacing it would lose what is being typed.
+- If the version cannot be read, the check is skipped. If the API deployment fails, the site stays on the waiting screen until it is fixed.
+- Not chosen: deploying the frontend from GitHub Actions after the API. It needs a Cloudflare token in GitHub secrets.
 
 ## Readmoo import: a bookmarklet
 

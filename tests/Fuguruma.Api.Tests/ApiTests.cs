@@ -38,7 +38,7 @@ public sealed class ApiTests(ApiFixture api)
         { "GET", $"/api/works/{Guid.Empty}" }, { "POST", "/api/series/group" }, { "PUT", $"/api/series/{Guid.Empty}" },
         { "PUT", $"/api/books/{Guid.Empty}" }, { "POST", "/api/series/merge" }, { "PUT", $"/api/works/{Guid.Empty}/tags" }, { "GET", "/api/tags" }, { "POST", "/api/tags/rename" },
         { "PUT", $"/api/authors/{Guid.Empty}" }, { "PUT", $"/api/publishers/{Guid.Empty}" }, { "PUT", $"/api/publishers/groups/{Guid.Empty}" },
-        { "GET", "/api/publishers" }, { "POST", "/api/publishers/link" }, { "POST", "/api/publishers/group" },
+        { "DELETE", $"/api/series/{Guid.Empty}" }, { "GET", "/api/publishers" }, { "POST", "/api/publishers/link" }, { "POST", "/api/publishers/group" },
     };
 
     [Theory, MemberData(nameof(Protected))]
@@ -47,6 +47,7 @@ public sealed class ApiTests(ApiFixture api)
         using var req = new HttpRequestMessage(new HttpMethod(method), url);
         using var res = await api.App.CreateClient().SendAsync(req);
         Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        Assert.Equal("hash.123", Assert.Single(res.Headers.GetValues("X-Version")));   // 前端登入前就要知道 API 是不是新版
     }
 
     [Fact]
@@ -312,6 +313,75 @@ public sealed class ApiTests(ApiFixture api)
         Assert.Equal(HttpStatusCode.NoContent, await Merge("星海", await S("星海"), Id(await Row("星海系列", main: true), "id")));
         Assert.Equal((5, 0), ((await Row("星海", main: true)).GetProperty("count").GetInt32(), (await Row("星海", main: true)).GetProperty("own").GetInt32()));
         Assert.Equal(3, (await u.Get("/api/series")).GetArrayLength());
+    }
+
+    [Fact]
+    public async Task 沒有書的系列不會占住名稱()
+    {
+        var u = await api.UserAsync();
+        async Task<JsonElement[]> All() => [.. (await u.Get("/api/series")).EnumerateArray()];
+        async Task<string[]> Names() => [.. (await All()).Select(s => s.GetProperty("name").GetString()!).Order(StringComparer.Ordinal)];
+        async Task<JsonElement> Row(string name) => (await All()).Single(s => s.GetProperty("name").GetString() == name && !s.GetProperty("isMain").GetBoolean());
+        async Task<Guid> S(string name) => Id(await Row(name), "id");
+        async Task<HttpStatusCode> Edit(string name, object body) => await u.Status(HttpMethod.Put, $"/api/series/{await S(name)}", body);
+        async Task Empty(string name) => await u.Status(HttpMethod.Delete, $"/api/books/{Id(await u.Post("/api/books", Book(name + "的書", series: name)), "id")}");
+        await u.Post("/api/books", Book("甲", series: "三部曲"));
+        await u.Post("/api/books", Book("乙", series: "別套"));
+        await Empty("迷霧");
+        Assert.Equal(HttpStatusCode.NoContent, await Edit("迷霧", new { name = "迷霧", addAliases = new[] { "迷霧舊名" } }));
+
+        // 改成有書的系列還是不行；改成沒有書的就接收它的名稱和別名
+        Assert.Equal(HttpStatusCode.Conflict, await Edit("三部曲", new { name = "別套" }));
+        Assert.Equal(HttpStatusCode.NoContent, await Edit("三部曲", new { name = "迷霧" }));
+        Assert.Equal(["別套", "迷霧"], await Names());
+        Assert.Equal(1, (await Row("迷霧")).GetProperty("count").GetInt32());
+        Assert.Equal(["迷霧舊名"], (await Row("迷霧")).GetProperty("aliases").EnumerateArray().Select(a => a.GetString()!));
+
+        // 主系列底下只剩沒有書的系列，被接收之後主系列也不留著
+        await Empty("空的");
+        await u.Post("/api/series/group", new { ids = new[] { await S("空的") }, mainName = "主" });
+        Assert.Equal(HttpStatusCode.NoContent, await Edit("別套", new { name = "空的" }));
+        Assert.Equal(["空的", "迷霧"], await Names());
+
+        // 刪除：只能刪沒有書的
+        await Empty("多的");
+        Assert.Equal(HttpStatusCode.Conflict, await u.Status(HttpMethod.Delete, $"/api/series/{await S("迷霧")}"));
+        Assert.Equal(HttpStatusCode.NoContent, await u.Status(HttpMethod.Delete, $"/api/series/{await S("多的")}"));
+        Assert.Equal(["空的", "迷霧"], await Names());
+        Assert.Equal(HttpStatusCode.NotFound, await (await api.UserAsync()).Status(HttpMethod.Delete, $"/api/series/{await S("空的")}"));
+    }
+
+    [Fact]
+    public async Task 系列可以加別名()
+    {
+        var u = await api.UserAsync();
+        async Task<JsonElement> Row(string name, bool main = false) => (await u.Get("/api/series")).EnumerateArray().Single(s => s.GetProperty("name").GetString() == name && s.GetProperty("isMain").GetBoolean() == main);
+        async Task<string[]> Aliases(string name) => [.. (await Row(name)).GetProperty("aliases").EnumerateArray().Select(a => a.GetString()!)];
+        async Task<HttpStatusCode> Edit(string name, object body, bool main = false) => await u.Status(HttpMethod.Put, $"/api/series/{Id(await Row(name, main), "id")}", body);
+        await u.Post("/api/books", Book("甲", series: "迷霧之子"));
+        await u.Post("/api/books", Book("乙", series: "別套"));
+
+        // 空白、重複、和自己同名的不算；重送一次也不會出錯
+        for (var i = 0; i < 2; i++) Assert.Equal(HttpStatusCode.NoContent, await Edit("迷霧之子", new { name = "迷霧之子", addAliases = new[] { " Mistborn ", "Mistborn", "", "迷霧之子" } }));
+        Assert.Equal(["Mistborn"], await Aliases("迷霧之子"));
+        Assert.Equal(["甲"], Titles(await u.Get("/api/books?q=mistborn")));
+        await u.Post("/api/books", Book("甲二", series: "Mistborn"));
+        Assert.Equal(2, (await Row("迷霧之子")).GetProperty("own").GetInt32());
+
+        // 已經是別的系列的名稱或別名
+        Assert.Equal(HttpStatusCode.Conflict, await Edit("迷霧之子", new { name = "迷霧之子", addAliases = new[] { "別套" } }));
+        Assert.Equal(HttpStatusCode.Conflict, await Edit("別套", new { name = "別套", addAliases = new[] { "Mistborn" } }));
+
+        // 改名時順便把舊名稱留成別名；拿掉別名
+        Assert.Equal(HttpStatusCode.NoContent, await Edit("迷霧之子", new { name = "迷霧之子三部曲", addAliases = new[] { "迷霧之子" }, removeAliases = new[] { "Mistborn" } }));
+        Assert.Equal(["迷霧之子"], await Aliases("迷霧之子三部曲"));
+
+        // 主系列也可以；把底下全部移出時主系列會消失，別名就不用存
+        await u.Post("/api/series/group", new { ids = new[] { Id(await Row("別套"), "id") }, mainName = "宇宙" });
+        Assert.Equal(HttpStatusCode.NoContent, await Edit("宇宙", new { name = "宇宙", addAliases = new[] { "Cosmere" } }, main: true));
+        Assert.Equal(["乙"], Titles(await u.Get("/api/books?q=cosmere")));
+        Assert.Equal(HttpStatusCode.NoContent, await Edit("宇宙", new { name = "宇宙", addAliases = new[] { "另一個" }, remove = new[] { Id(await Row("別套"), "id") } }, main: true));
+        Assert.Equal(2, (await u.Get("/api/series")).GetArrayLength());
     }
 
     [Fact]
@@ -615,6 +685,41 @@ public sealed class ApiTests(ApiFixture api)
 
         Assert.Equal(HttpStatusCode.BadRequest, await Edit(admin, target, ""));
         Assert.Equal(HttpStatusCode.NotFound, await Edit(admin, Guid.NewGuid(), "沒有"));
+    }
+
+    [Theory, InlineData("authors", "personId"), InlineData("publishers", "publisherId")]
+    public async Task 可以加書上沒有的別名(string kind, string targetKey)
+    {
+        var (admin, a, b) = (await api.UserAsync(admin: true), await api.UserAsync(), await api.UserAsync());
+        foreach (var u in new[] { a, b }) await u.Post("/api/books", Book("書", author: "印的", publisher: "印的"));
+        async Task<string[]> Names(TestUser u) => [.. (await u.Get($"/api/{kind}")).GetProperty("names").EnumerateArray()
+            .Where(n => n.GetProperty("name").GetString()!.EndsWith(_tag)).Where(n => !n.GetProperty("name").GetString()!.StartsWith("譯者"))
+            .Select(n => n.GetProperty("name").GetString()!.Replace(_tag, "") + (n.GetProperty("inBooks").GetBoolean() ? "" : "*")).Order(StringComparer.Ordinal)];
+        async Task<JsonElement> Name(TestUser u, string n) => Named((await u.Get($"/api/{kind}")).GetProperty("names"), n + _tag);
+        async Task<string[]> Find(TestUser u, string q) => Titles(await u.Get($"/api/books?q={Uri.EscapeDataString(q + _tag)}"));
+        var printed = Id(await Name(a, "印的"), "id");
+
+        // 一般使用者：只有自己找得到。空白和重複的不算
+        await a.Post($"/api/{kind}/link", new { nameIds = new[] { printed }, newName = "本名" + _tag, aliases = new[] { $" 小名{_tag} ", "小名" + _tag, " " } });
+        Assert.Equal(["印的", "小名*"], await Names(a));
+        Assert.Equal(["印的"], await Names(b));
+        Assert.Equal(["書"], await Find(a, "小名"));
+        Assert.Empty(await Find(b, "小名"));
+
+        // 編輯時再加一個、拿掉一個
+        var target = Id(await Name(a, "印的"), targetKey);
+        Assert.Equal(HttpStatusCode.NoContent, await a.Status(HttpMethod.Put, $"/api/{kind}/{target}", new { name = "本名" + _tag, remove = new[] { Id(await Name(a, "小名"), "id") }, aliases = new[] { "英文名" + _tag } }));
+        Assert.Equal(["印的", "英文名*"], await Names(a));
+        Assert.Empty(await Find(a, "小名"));
+        Assert.Equal(["書"], await Find(a, "英文名"));
+
+        // 管理員加的所有人都有，拿掉對應之後就不再列出
+        await admin.Post($"/api/{kind}/link", new { nameIds = new[] { printed }, newName = "共用" + _tag, aliases = new[] { "小名" + _tag } });
+        Assert.Equal(["印的", "小名*"], await Names(b));
+        Assert.Equal(["書"], await Find(b, "小名"));
+        Assert.Equal(HttpStatusCode.NoContent, await admin.Status(HttpMethod.Put, $"/api/{kind}/{Id(await Name(b, "印的"), targetKey)}", new { name = "共用" + _tag, remove = new[] { Id(await Name(b, "小名"), "id") } }));
+        Assert.Equal(["印的"], await Names(b));
+        Assert.Equal(["印的", "英文名*"], await Names(a));
     }
 
     [Fact]

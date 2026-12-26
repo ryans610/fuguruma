@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api, cleanTag, type TagRow } from '../api'
+import { onEnter } from '../keys'
 
 /** searchable：點標籤會搜尋。新增書時標籤還沒存，不能搜尋 */
 const props = defineProps<{ tags: string[]; busy?: boolean; searchable?: boolean }>()
@@ -17,12 +18,8 @@ function add(tag: string) {
   if (t && !props.tags.includes(t)) emit('change', [...props.tags, t])
   text.value = ''
 }
-// 不用 <form>，因為會放在新增書的表單裡面。選字時的 Enter 不算，Safari 選完字的那一下只能用 229 認出來
-function enter(e: KeyboardEvent) {
-  if (e.isComposing || e.keyCode === 229) return
-  e.preventDefault()
-  if (!props.busy) add(text.value)
-}
+// 不用 <form>，因為會放在新增書的表單裡面
+const enter = (e: KeyboardEvent) => onEnter(e, () => { if (!props.busy) add(text.value) })
 </script>
 
 <template>

@@ -17,7 +17,7 @@ Last updated: 2026-12-26. Update this file whenever something is finished or ver
 | Upgrading a database with an existing book to 007 | Real Postgres 16, 17 and 18: the copy gets an empty note, `fuguruma_app` can write and search it |
 | Running the previous API version on a newer database | Its own integration tests with 004, then 005, then 007 added. So all three can be applied before deploying |
 | NCL import tool | Unit tests with handmade CSV files, plus the real run below |
-| Frontend: scanning, adding, nested series view, book details and editing, tags, status, editions, aliases, publisher groups and series groups with editing, merging series, import, themes, light and dark setting, 320px layout, tablet and desktop layouts from 700 to 1920px, cover grid, keyboard shortcuts, loading indicators, loading more on scroll, floating search and filters on phones | `web/tests/smoke.py`, **with a simulated camera and fake API**. The tablet and desktop part was also run in Playwright's WebKit |
+| Frontend: scanning, adding, nested series view, book details and editing, tags, status, editions, aliases, publisher groups and series groups with editing, merging series, import, themes, light and dark setting, 320px layout, tablet and desktop layouts from 700 to 1920px, cover grid, keyboard shortcuts, loading indicators, loading more on scroll, floating search and filters on phones, typed aliases, install guide, waiting screen while the API is older | `web/tests/smoke.py`, **with a simulated camera and fake API**. The tablet and desktop part was also run in Playwright's WebKit |
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
 | Backup: export, encrypt, decrypt, restore | A production backup downloaded from Google Drive was decrypted and restored to an empty Postgres 18 on 2026-12-26. Row counts of all 17 tables matched production, and as `fuguruma_app` only the owner sees the books |
 | Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. 004, 005 and 006 applied on 2026-12-24 with no book, copy or series assignment changed. 007 applied on 2026-12-26, all copies unchanged with an empty note. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked |
@@ -31,6 +31,8 @@ Last updated: 2026-12-26. Update this file whenever something is finished or ver
 ## Never verified
 
 - [ ] The backup schedule, and whether the Google Drive authorization lasts beyond 7 days (it expires if the consent screen is still in "Testing")
+- [ ] The waiting screen during a real deployment (`<meta name="api-version">` must be filled in by the Cloudflare build)
+- [ ] The install steps in settings on a real iPhone and Android phone. The drawings follow published descriptions
 - [ ] An NCL update without code changes reaching the running container (image tags now differ on every deployment)
 - [ ] Whether `keepalive` keeps schedules enabled beyond 60 days (not covered by GitHub's docs, only known after 60 days without commits)
 - [ ] Looking up books with a real Google Books key through Dynamic Links and `volumes/{id}` (covered by tests with fake responses only)

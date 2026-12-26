@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, provide, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, ApiError, messageOf } from './api'
 import AppLogo from './components/AppLogo.vue'
@@ -9,6 +9,7 @@ import SettingsPanel from './components/SettingsPanel.vue'
 import Wordmark from './components/Wordmark.vue'
 import { desk, size } from './layout'
 import { outdated } from './update'
+import { ready, updating } from './version'
 
 const state = ref<'loading' | 'out' | 'in' | 'error'>('loading')
 const error = ref('')
@@ -27,6 +28,20 @@ async function load() {
   }
 }
 onMounted(load)
+const slow = ref(false)
+let timer = 0
+/** 等 API 換成新版，好了就自動繼續 */
+watch(updating, (on) => {
+  if (!on) return
+  const start = Date.now()
+  const check = async () => {
+    if (await ready()) { updating.value = slow.value = false; return load() }
+    slow.value = Date.now() - start > 10 * 60_000
+    timer = window.setTimeout(check, 8000)
+  }
+  timer = window.setTimeout(check, 8000)
+})
+onBeforeUnmount(() => clearTimeout(timer))
 const reload = () => location.reload()
 
 const icons = {
@@ -58,6 +73,10 @@ onMounted(() => addEventListener('keydown', slash))
     <AppLogo />
     <h1><Wordmark /></h1>
     <p v-if="state === 'loading'" class="loading">正在喚醒伺服器，第一次可能要等幾秒…</p>
+    <template v-else-if="updating">
+      <p class="loading" role="status">系統更新中，大約 5 分鐘</p>
+      <p>{{ slow ? '這次比平常久，請晚一點再回來。' : '完成後會自動繼續，不用重新整理。' }}</p>
+    </template>
     <template v-else-if="state === 'error'">
       <p role="alert">{{ error }}</p>
       <button class="primary" @click="load">再試一次</button>

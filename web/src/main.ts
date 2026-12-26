@@ -6,6 +6,7 @@ import LibraryView from './views/LibraryView.vue'
 import AliasView from './views/AliasView.vue'
 import ImportView from './views/ImportView.vue'
 import SettingsView from './views/SettingsView.vue'
+import { watchForInstall } from './install'
 import { startTheme } from './theme'
 import { watchForUpdate } from './update'
 import './palettes.css'
@@ -24,4 +25,5 @@ const router = createRouter({
 })
 startTheme()
 watchForUpdate()
+watchForInstall()
 createApp(App).use(router).mount('#app')

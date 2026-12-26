@@ -73,6 +73,7 @@ public sealed class ApiFixture : IAsyncLifetime
         ["ConnectionStrings:Db"] = new NpgsqlConnectionStringBuilder(Admin)
             { Database = _database, Username = "fuguruma_app", Password = "CHANGE_ME", MaxPoolSize = poolSize }.ConnectionString,
         ["PublicOrigin"] = Origin,
+        ["APP_VERSION"] = "hash.123",
         ["Ncl:Path"] = _ncl,
         ["GoogleBooks:ApiKey"] = googleBooksKey,
         ["Logging:LogLevel:Microsoft.Hosting.Lifetime"] = "Warning",

@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { api, messageOf } from '../api'
 import AppLogo from './AppLogo.vue'
+import InstallGuide from './InstallGuide.vue'
 import LibrarySeal from './LibrarySeal.vue'
 import Wordmark from './Wordmark.vue'
 import { scheme, schemes, setScheme, setTheme, theme, themes } from '../theme'
@@ -28,6 +29,10 @@ async function logout() {
       <label v-for="(label, s) in schemes" :key="s"><input type="radio" name="scheme" :checked="scheme === s" @change="setScheme(s)" />{{ label }}</label>
     </div>
     <p class="hint">只影響這台裝置。主畫面的圖示固定是朱印。</p>
+  </section>
+  <section class="install">
+    <h2>安裝到主畫面</h2>
+    <InstallGuide />
   </section>
   <section>
     <h2>資料</h2>
