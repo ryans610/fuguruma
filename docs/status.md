@@ -1,6 +1,6 @@
 # Status and next steps
 
-Last updated: 2026-12-25. Update this file whenever something is finished or verified.
+Last updated: 2026-12-26. Update this file whenever something is finished or verified.
 
 ## Verified
 
@@ -18,7 +18,7 @@ Last updated: 2026-12-25. Update this file whenever something is finished or ver
 | NCL import tool | Unit tests, **with handmade CSV files** |
 | Frontend: scanning, adding, nested series view, book details and editing, tags, status, editions, aliases, publisher groups and series groups with editing, merging series, import, themes, light and dark setting, 320px layout, tablet and desktop layouts from 700 to 1920px, cover grid, keyboard shortcuts, loading indicators, loading more on scroll, floating search and filters on phones | `web/tests/smoke.py`, **with a simulated camera and fake API**. The tablet and desktop part was also run in Playwright's WebKit |
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
-| Backup: export, encrypt, decrypt, restore | Rehearsed locally with test data |
+| Backup: export, encrypt, decrypt, restore | A production backup downloaded from Google Drive was decrypted and restored to an empty Postgres 18 on 2026-12-26. Row counts of all 17 tables matched production, and as `fuguruma_app` only the owner sees the books |
 | Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. 004, 005 and 006 applied on 2026-12-24 with no book, copy or series assignment changed. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked |
 | Production site: Cloudflare Worker, Azure Container Apps, Neon | Set up by hand on 2026-12-24. The API answers through the Worker, signed-out requests get 401, and the administrator signed in with a real Google account. Container Apps pulled the public GHCR image without signing in. The owner also imported a real Readmoo library there. **Scanning and ISBN lookup have not been tried there yet** |
 | `deploy.yml` | Full run on GitHub, 2026-12-24: tests, images, Azure sign-in through OIDC, and the new revision starts |
@@ -29,7 +29,6 @@ Last updated: 2026-12-25. Update this file whenever something is finished or ver
 
 ## Never verified
 
-- [ ] Decrypting and restoring a backup downloaded from Google Drive
 - [ ] The backup schedule, and whether the Google Drive authorization lasts beyond 7 days (it expires if the consent screen is still in "Testing")
 - [ ] An NCL update without code changes reaching the running container (image tags now differ on every deployment)
 - [ ] Whether `keepalive` keeps schedules enabled beyond 60 days (not covered by GitHub's docs, only known after 60 days without commits)

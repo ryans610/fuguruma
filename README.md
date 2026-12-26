@@ -148,7 +148,7 @@ gpg --decrypt fuguruma-….dump.gpg > db.dump
 pg_restore --no-owner --dbname='<owner URL of the new database>' db.dump
 ```
 
-`fuguruma_app` is a database role and is not part of the backup. Before restoring to a new Neon project, run the first statement of `db/002_app_role.sql` (`create role`).
+`fuguruma_app` is a database role and is not part of the backup. Before restoring to a new Neon project, run the first statement of `db/002_app_role.sql` (`create role`). When restoring outside Neon, two errors saying that role `neon_superuser` does not exist are expected and harmless.
 
 ## Importing a Readmoo library
 
