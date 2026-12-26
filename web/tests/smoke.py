@@ -80,7 +80,7 @@ sent = []
 queries = []
 signed_in = True
 state = dict(cover_fails=False)
-sharing = dict(shared=False, peers=[])   # 平常沒有群組，test_group 才有
+sharing = dict(name='小美', shared=False, peers=[])   # 平常沒有群組，test_group 才有
 PEERS = [dict(id='u9', name='小明', groups=['家人', '讀書會']), dict(id='u8', name='小華', groups=['讀書會'])]
 THEIRS = dict(work('w8', '小明的星海', '筆名甲', '小明的系列', 1, 'finished', 'paper', [edition('b8', '小明的星海', 'paper', '客廳', '青空文化')]), owner=dict(id='u9', name='小明'), tags=['借過'])
 
@@ -103,7 +103,7 @@ def api(route):
     if method != 'GET':
         sent.append((method, path, route.request.post_data_json if route.request.post_data else None))
     if path == '/me':
-        return route.fulfill(json=dict(name='測試', isAdmin=True)) if signed_in else route.fulfill(status=401, body='')
+        return route.fulfill(json=dict(isAdmin=True)) if signed_in else route.fulfill(status=401, body='')
     if path.startswith('/lookup'):
         return route.fulfill(json=dict(isbn=path.split('/')[-1], owned=None, ownedKinds=[], peers=['小明'] if sharing['peers'] else [], info=dict(title='山徑筆記', authors=[dict(name='陳志文', role='著')],
                                        publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館', series=[dict(name='山徑', no=3), dict(name='綠野文庫', no=None)])))
@@ -189,7 +189,7 @@ def test_version(browser):
         path = route.request.url.split('/api')[1]; asked.append(path)
         head = {'x-version': version['api']} if version['api'] else {}
         if path == '/health': return route.fulfill(json=dict(ok=True), headers=head)
-        if path == '/me': return route.fulfill(json=dict(name='測試', isAdmin=True), headers=head)
+        if path == '/me': return route.fulfill(json=dict(isAdmin=True), headers=head)
         api(route)
     ctx.route(URL + '/', page); ctx.route('**/api/**', answer)
     g = ctx.new_page()
@@ -227,6 +227,13 @@ def test_group(browser):
     g.click('text=篩選'); g.select_option('.filters label:has-text("誰的書") select', 'u9'); wait(); ok('群組：看某個人的藏書', titles() == ['小明的星海'] and 'owner=u9' in queries[-1], titles())
     g.screenshot(path=str(SHOTS / '42-某人的藏書.png'))
     g.select_option('.filters label:has-text("誰的書") select', 'mine'); g.fill('input[type=search]', '星海'); wait(); ok('群組：可以只找自己的', 'owner=' not in queries[-1])
+
+    # 顯示名稱
+    g.goto(URL + '/settings'); name, save = g.locator('.share form input'), g.locator('.share form button'); g.wait_for_function("document.querySelector('.share form input').value === '小美'")
+    ok('顯示名稱：沒改時不能儲存', save.is_disabled()); before = len(sent)
+    name.fill('   '); ok('顯示名稱：不能空白', save.is_disabled())
+    name.fill(' 阿美 '); save.click(); g.wait_for_selector('.share >> text=已儲存'); ok('顯示名稱：儲存', sent[before:] == [('PUT', '/sharing/name', dict(name='阿美'))] and name.input_value() == '阿美' and save.is_disabled(), sent[before:])
+    ok('顯示名稱：手機不會橫向捲動', fits())
 
     # 自己的書
     g.goto(URL + '/?book=w1'); g.wait_for_selector('.page .share'); share = g.locator('.page .share')

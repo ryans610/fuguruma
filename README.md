@@ -39,7 +39,8 @@ Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sq
 
 ```sql
 insert into app_user (email, is_admin) values ('<your Gmail, lowercase>', true);
--- Family and friends: insert into app_user (email) values ('<their Gmail, lowercase>');
+-- Family and friends: insert into app_user (email, display_name) values ('<their Gmail, lowercase>', '<name>');
+-- Without a name, the one from Google is used at the first sign-in. Everyone can change their own in 設定.
 ```
 
 To let people see each other's books, put them in a group. One person can be in several groups. Nothing is visible to the group until its owner opens it in the app: everything by default (設定), or by series, author or single book.

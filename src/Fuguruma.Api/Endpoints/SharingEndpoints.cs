@@ -6,6 +6,7 @@ namespace Fuguruma.Api.Endpoints;
 
 /// <summary>Share：open、closed，或 default（拿掉設定）。沒有送就不變，舊的前端才不會把設定清掉。</summary>
 public sealed record ShareInput(string? Share);
+public sealed record DisplayNameInput(string? Name);
 public sealed record NamesShareInput(Guid[] NameIds, string? Share);
 
 public sealed class PeerRow
@@ -20,11 +21,24 @@ public static class SharingEndpoints
 {
     public static void MapSharing(this RouteGroupBuilder api)
     {
-        api.MapGet("/sharing", async (AppDb db, ICurrentUser me, CancellationToken ct) => Results.Ok(new
+        api.MapGet("/sharing", async (AppDb db, ICurrentUser me, CancellationToken ct) =>
         {
-            shared = await db.Users.Where(u => u.Id == me.Id).Select(u => u.ShareDefault).FirstOrDefaultAsync(ct),
-            peers = await db.Database.SqlQuery<PeerRow>($"select * from group_peers()").ToListAsync(ct),
-        }));
+            var user = await db.Users.Where(u => u.Id == me.Id).Select(u => new { u.DisplayName, u.ShareDefault }).FirstOrDefaultAsync(ct);
+            return Results.Ok(new
+            {
+                name = user?.DisplayName ?? "",
+                shared = user?.ShareDefault ?? false,
+                peers = await db.Database.SqlQuery<PeerRow>($"select * from group_peers()").ToListAsync(ct),
+            });
+        });
+
+        api.MapPut("/sharing/name", async (DisplayNameInput r, AppDb db, ICurrentUser me, CancellationToken ct) =>
+        {
+            // 有 @ 的會被 member_name() 當成信箱，不給別人看
+            if (r.Name?.Trim() is not { Length: > 0 and <= 20 } name || name.Contains('@')) return Results.Problem("顯示名稱要 1 到 20 個字，不能有 @", statusCode: 400);
+            await db.Users.Where(u => u.Id == me.Id).ExecuteUpdateAsync(s => s.SetProperty(u => u.DisplayName, name), ct);
+            return Results.NoContent();
+        });
 
         api.MapPut("/sharing", async (ShareInput r, AppDb db, CancellationToken ct) =>
         {

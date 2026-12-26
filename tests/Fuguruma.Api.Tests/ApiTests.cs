@@ -39,7 +39,7 @@ public sealed class ApiTests(ApiFixture api)
         { "PUT", $"/api/books/{Guid.Empty}" }, { "POST", "/api/series/merge" }, { "PUT", $"/api/works/{Guid.Empty}/tags" }, { "GET", "/api/tags" }, { "POST", "/api/tags/rename" },
         { "PUT", $"/api/authors/{Guid.Empty}" }, { "PUT", $"/api/publishers/{Guid.Empty}" }, { "PUT", $"/api/publishers/groups/{Guid.Empty}" },
         { "DELETE", $"/api/series/{Guid.Empty}" }, { "GET", "/api/publishers" }, { "POST", "/api/publishers/link" }, { "POST", "/api/publishers/group" },
-        { "GET", "/api/sharing" }, { "PUT", "/api/sharing" }, { "PUT", $"/api/works/{Guid.Empty}/share" }, { "PUT", "/api/authors/share" }, { "PUT", $"/api/works/{Guid.Empty}/aliases" },
+        { "GET", "/api/sharing" }, { "PUT", "/api/sharing" }, { "PUT", "/api/sharing/name" }, { "PUT", $"/api/works/{Guid.Empty}/share" }, { "PUT", "/api/authors/share" }, { "PUT", $"/api/works/{Guid.Empty}/aliases" },
         { "PUT", "/api/publishers/share" }, { "POST", $"/api/works/{Guid.Empty}/title" }, { "GET", $"/api/covers/{Guid.Empty}" }, { "PUT", $"/api/books/{Guid.Empty}/cover" }, { "DELETE", $"/api/books/{Guid.Empty}/cover" },
     };
 
@@ -142,6 +142,22 @@ public sealed class ApiTests(ApiFixture api)
         // 移出群組就馬上看不到
         await api.ExecuteAsync($"delete from user_group_member where user_id = '{b.Id}'");
         Assert.Equal(["甲的書"], await All(a));
+    }
+
+    [Fact]
+    public async Task 顯示名稱可以自己改而且只改到自己()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        async Task<string?> Seen() => (await b.Get("/api/sharing")).GetProperty("peers").EnumerateArray().Single().GetProperty("name").GetString();
+        Assert.Equal("群組成員", await Seen());
+        await Ok(a, "/api/sharing/name", new { name = " 小明 " });
+        Assert.Equal("小明", (await a.Get("/api/sharing")).GetProperty("name").GetString());
+        Assert.Equal("小明", await Seen());
+        Assert.Equal("", (await b.Get("/api/sharing")).GetProperty("name").GetString());
+        foreach (var bad in new[] { null, " ", "a@example.com", new string('字', 21) })
+            Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Put, "/api/sharing/name", new { name = bad }));
+        Assert.Equal("小明", await Seen());
     }
 
     [Fact]
@@ -1203,7 +1219,7 @@ public sealed class ApiTests(ApiFixture api)
         Assert.Equal("/", location);
 
         // 綁定之後只認 Google 帳號 ID：換 email 還是同一人，同 email 換帳號則不行
-        app.Web.GoogleUser = $$"""{"sub":"{{_tag}}","email":"new{{_tag}}@example.com","email_verified":true,"name":"小明"}""";
+        app.Web.GoogleUser = $$"""{"sub":"{{_tag}}","email":"new{{_tag}}@example.com","email_verified":true,"name":"Google 上改過的名稱"}""";
         Assert.Equal("/", (await SignIn(app)).Location);
         app.Web.GoogleUser = $$"""{"sub":"other{{_tag}}","email":"{{email}}","email_verified":true}""";
         Assert.Equal("/?signin=denied", (await SignIn(app)).Location);
@@ -1212,10 +1228,11 @@ public sealed class ApiTests(ApiFixture api)
         // 直接查資料表，因為沒設定儲存位置時，本機會退回使用者目錄，cookie 照樣有效
         Assert.NotEqual(0L, await api.ScalarAsync("select count(*) from data_protection_key"));
         await using var restarted = api.CreateApp();
-        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/me");
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/sharing");
         req.Headers.Add("Cookie", cookie);
         using var res = await restarted.CreateClient().SendAsync(req);
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        // 名稱只在第一次登入時從 Google 帶入，之後登入不會蓋掉
         Assert.Equal("小明", JsonDocument.Parse(await res.Content.ReadAsStringAsync()).RootElement.GetProperty("name").GetString());
     }
 

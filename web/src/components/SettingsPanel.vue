@@ -14,7 +14,18 @@ async function logout() {
   try { await api.logout(); location.assign('/') } catch (e) { error.value = messageOf(e) }
 }
 const groups = computed(() => [...new Set(sharing.value.peers.flatMap((p) => p.groups))].sort().map((name) => ({ name, people: sharing.value.peers.filter((p) => p.groups.includes(name)).map((p) => p.name) })))
-onMounted(() => loadSharing().catch(() => {}))
+const name = ref(sharing.value.name)
+const saved = ref(false)
+onMounted(async () => {
+  const before = name.value
+  try { await loadSharing() } catch { return }
+  if (name.value === before) name.value = sharing.value.name   // 讀取時已經開始打字就不要蓋掉
+})
+async function rename() {
+  const next = name.value.trim()
+  error.value = ''
+  try { await api.setName(next); sharing.value.name = name.value = next; saved.value = true } catch (e) { error.value = messageOf(e) }
+}
 async function setDefault(shared: boolean) {
   const before = sharing.value.shared
   sharing.value.shared = shared
@@ -45,6 +56,11 @@ async function setDefault(shared: boolean) {
   </section>
   <section class="share">
     <h2>群組</h2>
+    <form class="row" @submit.prevent="rename">
+      <label class="grow">我的顯示名稱<input v-model="name" maxlength="20" required autocomplete="nickname" enterkeyhint="done" @input="saved = false" /></label>
+      <button :disabled="!name.trim() || name.trim() === sharing.name">儲存</button>
+    </form>
+    <p class="hint" role="status">{{ saved ? '已儲存。' : '群組成員看到的是這個名稱。' }}</p>
     <template v-if="inGroup">
       <ul class="plain">
         <li v-for="g in groups" :key="g.name"><strong>{{ g.name }}</strong><span class="sub">{{ g.people.join('、') }}</span></li>

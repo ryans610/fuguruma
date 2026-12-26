@@ -16,7 +16,7 @@ Last updated: 2026-12-26. Update this file whenever something is finished or ver
 | Upgrading existing nested series to 006 | Real Postgres 16, 17 and 18, two users and four levels: every book stays in its series and none ends up in a main series |
 | Upgrading a database with an existing book to 007 | Real Postgres 16, 17 and 18: the copy gets an empty note, `fuguruma_app` can write and search it |
 | Running the previous API version on a newer database | Its own integration tests with 004, then 005, 007 and 008 added. So all of them can be applied before deploying |
-| Groups and sharing: several groups per person, order of the settings, no access outside the group, no writes to others' books, paging own and shared books together, title aliases, uploaded covers | `db/tests/` on Postgres 16, 17 and 18, also with an owner that is not a superuser, and `tests/Fuguruma.Api.Tests`. Searching 4,000 open books of others takes about 70 ms on the development machine |
+| Groups and sharing: several groups per person, order of the settings, no access outside the group, no writes to others' books, paging own and shared books together, title aliases, uploaded covers, changing the display name | `db/tests/` on Postgres 16, 17 and 18, also with an owner that is not a superuser, and `tests/Fuguruma.Api.Tests`. Searching 4,000 open books of others takes about 70 ms on the development machine |
 | Upgrading a database with existing books to 008 | Real Postgres 18: books, copies, works and series unchanged, nothing open |
 | Waiting screen while the API is older than the site | Seen by the owner during the deployment on 2026-12-26 |
 | NCL import tool | Unit tests with handmade CSV files, plus the real run below |

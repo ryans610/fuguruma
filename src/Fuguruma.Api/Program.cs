@@ -71,7 +71,7 @@ app.MapGet("/api/auth/login", () => Results.Challenge(new AuthenticationProperti
 app.MapPost("/api/auth/logout", async (HttpContext c) => { await c.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme); return Results.NoContent(); });
 
 var api = app.MapGroup("/api").RequireAuthorization();
-api.MapGet("/me", (ICurrentUser me) => Results.Ok(new { me.Name, me.IsAdmin }));
+api.MapGet("/me", (ICurrentUser me) => Results.Ok(new { me.IsAdmin }));
 api.MapBooks();
 api.MapSeries();
 api.MapWorks();

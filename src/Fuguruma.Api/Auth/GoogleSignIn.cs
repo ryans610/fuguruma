@@ -60,7 +60,7 @@ public static class GoogleSignIn
 
         var verified = u.TryGetProperty("email_verified", out var v) && (v.ValueKind == JsonValueKind.True || v.ToString() == "true");
         var email = u.GetProperty("email").GetString()!;
-        var name = u.TryGetProperty("name", out var n) ? n.GetString() ?? email : email;
+        var name = u.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
 
         var user = verified
             ? await c.HttpContext.RequestServices.GetRequiredService<IUserDirectory>().SignInAsync(email, u.GetProperty("sub").GetString()!, name, ct)
@@ -69,7 +69,6 @@ public static class GoogleSignIn
 
         c.Identity!.AddClaim(new Claim("uid", user.Id.ToString()));
         c.Identity.AddClaim(new Claim("admin", user.IsAdmin ? "1" : "0"));
-        c.Identity.AddClaim(new Claim(ClaimTypes.Name, user.Name));
         c.Properties.IsPersistent = true;
     }
 

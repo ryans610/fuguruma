@@ -143,7 +143,7 @@ public sealed class TestAuth(IOptionsMonitor<AuthenticationSchemeOptions> option
     protected override Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         var parts = Request.Headers[Header].ToString().Split(';');
-        var identity = new ClaimsIdentity([new("uid", parts[0]), new("admin", parts[1]), new(ClaimTypes.Name, "測試")], Scheme);
+        var identity = new ClaimsIdentity([new("uid", parts[0]), new("admin", parts[1])], Scheme);
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme)));
     }
 }

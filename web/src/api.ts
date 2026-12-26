@@ -11,7 +11,8 @@ export type Share = 'open' | 'closed' | 'default'
 export const toShare = (v: boolean | number | null | undefined): Share => (v === null || v === undefined ? 'default' : v ? 'open' : 'closed')
 /** Groups 是和我共同的群組 */
 export interface Peer extends Named { groups: string[] }
-export interface Sharing { shared: boolean; peers: Peer[] }
+/** name 是自己的顯示名稱 */
+export interface Sharing { name: string; shared: boolean; peers: Peer[] }
 /** peers 是也有這本而且開放的群組成員 */
 export interface Lookup { isbn: string; owned: { id: string; title: string } | null; ownedKinds: Kind[]; peers?: string[]; info: BookInfo | null }
 export type Status = 'unread' | 'reading' | 'finished'
@@ -88,7 +89,7 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const api = {
-  me: () => call<{ name: string; isAdmin: boolean }>('GET', '/me'),
+  me: () => call<{ isAdmin: boolean }>('GET', '/me'),
   logout: () => call<void>('POST', '/auth/logout'),
   lookup: (isbn: string) => call<Lookup>('GET', `/lookup/${isbn}`),
   books: (p: Record<string, string | number | boolean | undefined>) => {
@@ -117,6 +118,7 @@ export const api = {
   uploadCover: (bookId: string, image: Blob) => call<{ coverUrl: string }>('PUT', `/books/${bookId}/cover`, image),
   removeCover: (bookId: string) => call<void>('DELETE', `/books/${bookId}/cover`),
   sharing: () => call<Sharing>('GET', '/sharing'),
+  setName: (name: string) => call<void>('PUT', '/sharing/name', { name }),
   setShareDefault: (share: Share) => call<void>('PUT', '/sharing', { share }),
   setShare: (workId: string, share: Share) => call<void>('PUT', `/works/${workId}/share`, { share }),
   shareAuthors: (nameIds: string[], share: Share) => call<void>('PUT', '/authors/share', { nameIds, share }),

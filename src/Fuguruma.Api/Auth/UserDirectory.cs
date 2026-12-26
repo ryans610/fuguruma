@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fuguruma.Api.Auth;
 
-public sealed record SignedInUser(Guid Id, string Name, bool IsAdmin);
+public sealed record SignedInUser(Guid Id, bool IsAdmin);
 
 public interface IUserDirectory { Task<SignedInUser?> SignInAsync(string email, string googleSub, string name, CancellationToken ct); }
 
@@ -17,8 +17,8 @@ public sealed class DbUserDirectory(AppDb db) : IUserDirectory
                 ?? await db.Users.FirstOrDefaultAsync(u => u.Email == mail && u.GoogleSub == null, ct);
         if (user is null) return null;
         user.GoogleSub = googleSub;
-        user.DisplayName = name;
+        if (user.DisplayName == "") user.DisplayName = name;   // 名稱可以自己改，之後登入不能用 Google 的蓋掉
         await db.SaveChangesAsync(ct);
-        return new SignedInUser(user.Id, name, user.IsAdmin);
+        return new SignedInUser(user.Id, user.IsAdmin);
     }
 }
