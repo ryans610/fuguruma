@@ -3,6 +3,7 @@ obj/
 node_modules/
 dist/
 *.db
+*.csv.gz
 *.tmp
 __pycache__/
 .vs/

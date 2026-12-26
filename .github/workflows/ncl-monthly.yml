@@ -7,6 +7,9 @@ on:
       legacy_from:
         description: 第一次執行填 202401，之後留空
         required: false
+      rebuild:
+        description: 用雲端硬碟裡的原始檔全部重建（平常不用）
+        type: boolean
 
 permissions: {}
 
@@ -27,22 +30,52 @@ jobs:
         with: { registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}' }
       - name: 取出上一版，往上累加
         id: previous
+        env: { REBUILD: "${{ inputs.rebuild && '1' || '' }}" }
         run: |
           if docker manifest inspect "$NCL_IMAGE" > /dev/null 2>&1; then
             id=$(docker create "$NCL_IMAGE" none)
             docker cp "$id:/ncl.db" previous.db
-            echo "args=--previous previous.db" >> "$GITHUB_OUTPUT"
+            echo "args=--previous previous.db${REBUILD:+ --rebuild}" >> "$GITHUB_OUTPUT"
           fi
-      - name: 下載並建立 ncl.db
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq rclone
+      - name: 重建時，取回以前存的原始檔
+        if: inputs.rebuild
         env:
-          PREVIOUS: ${{ steps.previous.outputs.args }}
-          LEGACY_FROM: ${{ inputs.legacy_from }}
+          RCLONE_CONFIG_GDRIVE_TYPE: drive
+          RCLONE_CONFIG_GDRIVE_SCOPE: drive.file
+          RCLONE_CONFIG_GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          RCLONE_CONFIG_GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
+        run: rclone copy gdrive:Fuguruma/ncl raw
+      - name: 下載國圖目前公開的檔案
+        env: { LEGACY_FROM: '${{ inputs.legacy_from }}' }
+        run: python3 tools/ncl/build_ncl.py --download raw ${LEGACY_FROM:+--legacy-from "$LEGACY_FROM"}
+      # 過期的檔案會從官方清單消失，所以原始檔要留著。檔名帶內容的雜湊，已經有的不重傳，也不會蓋掉舊的。
+      # 存檔失敗時書目照常更新，最後一步再把這次執行標成失敗，才會收到通知
+      - name: 原始檔存到雲端硬碟
+        id: archive
+        continue-on-error: true
+        env:
+          RCLONE_CONFIG_GDRIVE_TYPE: drive
+          RCLONE_CONFIG_GDRIVE_SCOPE: drive.file
+          RCLONE_CONFIG_GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          RCLONE_CONFIG_GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          RCLONE_CONFIG_GDRIVE_TOKEN: ${{ secrets.GDRIVE_TOKEN }}
+        run: |
+          rclone copy raw gdrive:Fuguruma/ncl --ignore-existing
+          rclone check raw gdrive:Fuguruma/ncl --one-way
+      - name: 建立 ncl.db
+        env: { PREVIOUS: '${{ steps.previous.outputs.args }}' }
         run: |
           # shellcheck disable=SC2086
-          python3 tools/ncl/build_ncl.py --out tools/ncl/ncl.db $PREVIOUS ${LEGACY_FROM:+--legacy-from "$LEGACY_FROM"}
+          python3 tools/ncl/build_ncl.py --out tools/ncl/ncl.db --raw raw $PREVIOUS
       - run: docker build -t "$NCL_IMAGE" tools/ncl && docker push "$NCL_IMAGE"
       - run: gh workflow run deploy.yml --ref main
         env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}', GH_REPO: '${{ github.repository }}' }
+      - if: steps.archive.outcome == 'failure'
+        run: |
+          echo "::error::書目已更新，但原始檔沒有存到雲端硬碟。檢查 GDRIVE_* 的授權後再執行一次"
+          exit 1
 
   # 公開 repo 60 天沒有活動，GitHub 會停用排程。每月重新啟用一次，讓它重新計時。
   # 獨立成一個 job，國圖更新失敗時也照跑。
