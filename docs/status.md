@@ -20,7 +20,7 @@ Last updated: 2026-12-26. Update this file whenever something is finished or ver
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
 | Backup: export, encrypt, decrypt, restore | A production backup downloaded from Google Drive was decrypted and restored to an empty Postgres 18 on 2026-12-26. Row counts of all 17 tables matched production, and as `fuguruma_app` only the owner sees the books |
 | Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. 004, 005 and 006 applied on 2026-12-24 with no book, copy or series assignment changed. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked |
-| Production site: Cloudflare Worker, Azure Container Apps, Neon | Set up by hand on 2026-12-24. The API answers through the Worker, signed-out requests get 401, and the administrator signed in with a real Google account. Container Apps pulled the public GHCR image without signing in. The owner also imported a real Readmoo library there. **Scanning and ISBN lookup have not been tried there yet** |
+| Production site: Cloudflare Worker, Azure Container Apps, Neon | Set up by hand on 2026-12-24. The API answers through the Worker, signed-out requests get 401, and the administrator signed in with a real Google account. Container Apps pulled the public GHCR image without signing in. The owner also imported a real Readmoo library there. The owner looked up two books there on 2026-12-26: Google Books answered, one book was not found and one had no publisher, which led to the lookup changes in `WebSources.cs` |
 | `deploy.yml` | Full run on GitHub, 2026-12-24: tests, images, Azure sign-in through OIDC, and the new revision starts |
 | `/api` proxy in `web/worker.ts` | Run locally with `wrangler dev` in front of the real API: JSON, POST, the sign-in redirect, the callback as a page navigation, and the home page for other paths |
 | `ncl-monthly.yml` | First run on GitHub, 2026-12-24, with `legacy_from=202401`: every month from 202401 to 202611 downloaded, 181,396 records, 22.2 MB |
@@ -32,7 +32,7 @@ Last updated: 2026-12-26. Update this file whenever something is finished or ver
 - [ ] The backup schedule, and whether the Google Drive authorization lasts beyond 7 days (it expires if the consent screen is still in "Testing")
 - [ ] An NCL update without code changes reaching the running container (image tags now differ on every deployment)
 - [ ] Whether `keepalive` keeps schedules enabled beyond 60 days (not covered by GitHub's docs, only known after 60 days without commits)
-- [ ] Scanning and looking up books on the production site, including Google Books with the real key
+- [ ] Looking up books with a real Google Books key through Dynamic Links and `volumes/{id}` (covered by tests with fake responses only)
 - [ ] Delivery of the Azure budget alert
 - [ ] A real iPhone camera, and Google sign-in after adding to the home screen
 - [ ] The tablet layout on a real iPad
@@ -68,7 +68,7 @@ Include new, old and translated books, comics and foreign-language books. The re
 
 | Result | Do first |
 |---|---|
-| Most old books are not found | NBINet |
+| Most old books are not found | NCL holdings and NBINet CSV files, then the NBINet live lookup if NCL allows it |
 | Found, but the data often needs correcting | Better sources, or editing several books at once |
 | An Excel list already exists | CSV import |
 
@@ -82,7 +82,7 @@ Still open: check Readmoo's terms of service for restrictions.
 - Changing a book's cover
 - CSV import and export
 - Covers in the library list (`cover_url` is stored; the list shows a colored spine instead)
-- NBINet, SMRT, Wikidata, NDL
+- NCL holdings and NBINet CSV files, NBINet live lookup, Wikidata, NDL (see [data-sources.md](data-sources.md))
 - An interface for managing the allowlist of family and friends (SQL for now)
 - Syncing the theme across devices
 - A line of Chinese on the sign-in page for people who do not read Japanese (optional)

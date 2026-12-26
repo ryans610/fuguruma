@@ -6,7 +6,7 @@ NCL is Taiwan's National Central Library (國家圖書館).
 
 ## Lookup order
 
-`LookupService`: cache → NCL SQLite → Google Books → Open Library. Later sources only fill in fields missing from earlier ones. Nothing is cached when a book is not found or a source fails, so the next lookup tries again. The cache lasts 180 days.
+`LookupService`: cache → NCL SQLite → Google Books → Open Library. Later sources only fill in fields missing from earlier ones. Nothing is cached when a book is not found or a source fails, so the next lookup tries again. The cache lasts 180 days, or one day when the author or publisher is missing, so that gaps can be filled later. Open Library is asked only when the author, publisher or cover is still missing.
 
 | Source | State | Used for |
 |---|---|---|
@@ -14,9 +14,10 @@ NCL is Taiwan's National Central Library (國家圖書館).
 | Google Books | Written, parser tested with sample data | Covers, older books, foreign books |
 | Open Library | Written, parser tested with sample data | Foreign books |
 | Readmoo library | Written, **never tested with a real account** | Ebooks |
-| NBINet | Not built | Older books in Taiwan |
-| NCL SMRT, Wikidata | Not built | Suggestions for author aliases and parent companies |
+| NCL holdings and NBINet CSV files | Not built, files checked | More books in Taiwan, and series |
+| NBINet live lookup | Not built, **needs NCL's permission** | Older books in Taiwan |
 | NDL Search | Not built | Japanese books |
+| Wikidata | Not built | Suggestions for author aliases and parent companies |
 
 ## NCL "臺灣出版新書預告書訊" (upcoming books published in Taiwan)
 
@@ -36,6 +37,8 @@ Still unknown: whether GitHub's machines can reach the NCL and data.gov.tw. If t
 - Requires your own API key. Requests without a key share a global quota and are almost always blocked, so the code skips this source when no key is set.
 - About 1,000 requests per day by default.
 - It occasionally returns unrelated books, so the returned ISBN must be checked.
+- `q=isbn:` misses some books that Google does have, and its results can lack fields. In both cases the code asks [Dynamic Links](https://developers.google.com/books/docs/dynamic-links) (`books.google.com/books?bibkeys=ISBN:…&jscmd=viewapi`, no key needed) for the volume ID, then fetches `volumes/{id}`. Example: 9789578722903, checked 2026-12-26.
+- Chinese books contributed by libraries often have the publisher in pinyin ("da shi guo ji wen hua you xian gong si"). The code leaves the publisher empty then.
 - The terms forbid charging users without written permission. Deal with this before ever charging for the app.
 
 ## Open Library
@@ -85,20 +88,37 @@ Sources: [Kobo schema](https://ogkevin.github.io/kobo.koplugin/dev/database/kobo
 
 ## Sources not integrated yet
 
-### NBINet (older books in Taiwan)
+### NCL holdings and NBINet CSV files (open data)
 
-A union catalogue of libraries across Taiwan with more than 14 million records, accessed over Z39.50. **Do not import it in bulk.** Cache each book as it is looked up.
+Checked on 2026-12-26 by downloading the files. Both use the Open Government Data License, version 1.0, like the monthly list, so they can be added to `ncl.db` in the same way.
 
-Not confirmed yet: connection parameters, whether registration is needed, and whether Azure can connect. Test with the ISBNs of 20 older books first. If it does not work, stay with Google Books.
+| Dataset | File | ISBNs from Taiwan | Not in `ncl.db` yet | Series |
+|---|---|---|---|---|
+| [27311](https://data.gov.tw/dataset/27311), books added to the NCL catalogue | 2024 only, 118,154 rows | 45,324 | 30,178 | No |
+| [7502](https://data.gov.tw/dataset/7502), NBINet union catalogue | 2026 Q3 only, 18,519 rows | 14,849 | 4,611 | Half of them |
 
-The .NET packages are old: Zoom.Net lists only Windows. Options are `DigitalPlatform.Z3950`, or installing YAZ in the image and calling it through P/Invoke. The current image is chiseled and has no package manager, so installing YAZ means changing the base image or copying it from another stage.
+- Together they add about 34,400 books to the 181,396 in `ncl.db`, mostly from 2022 and 2023. Coverage of older books stays patchy.
+- Each dataset lists only its latest file, so they have to be collected as they appear, like the monthly list. How long each file stays is unknown.
+- `ISBN` can hold several numbers and notes: `6263000740; 9786263000742`, `9789864309924 (平裝) : NT$500`.
+- 27311 has place, publisher and year in one field (`新北市 : 新文京開發出版股份有限公司, 2024.01`). 7502 has them separately, and `集叢` holds series and number (`職場競爭力Up`, `樂活 ; 8`).
+- The monthly list has no files before 2024-01: 201910, 202010 and 202312 return 404.
+
+### NBINet live lookup (older books in Taiwan)
+
+A union catalogue of libraries across Taiwan. It moved to Ex Libris Alma in September 2026, and SMRT was merged into it. The old Z39.50 address `nbinet3.ncl.edu.tw:210/INNOPAC` no longer works.
+
+**Do not connect to it without NCL's permission.** NCL has [said publicly](https://catweb.ncl.edu.tw/QandA/page/32558) that it does not offer SRU, and that Z39.50 is for member libraries, [which apply for an account](https://catweb.ncl.edu.tw/QandA/page/32572). Alma's SRU address does answer without signing in, but that is not an offer to use it. Contact: the NBINet mailbox given on those pages.
+
+Before finding those answers, 8 ISBNs were tried once over SRU: old and new, Chinese, Japanese and English. All 8 were found, with the publisher in Chinese and often translator, series and number. So it is worth asking. If allowed: one lookup per book when it is added, cached, never in bulk.
 
 ### Author aliases and publisher groups
 
-- NCL SMRT has more than 700,000 name authority records that could suggest pen names. How to obtain them is not confirmed.
+- NCL has more than 700,000 name authority records that could suggest pen names. How to obtain them is not confirmed.
 - Wikidata has alias and parent company fields, but may have little data on Taiwanese publishers.
 - Build these as suggestions for an administrator to confirm. Do not apply them automatically.
 
 ### NDL Search (Japanese books)
 
-Japan's National Diet Library provides SRU and OpenSearch. Check first whether registration is required.
+Japan's National Diet Library provides SRU and OpenSearch. [No application is needed](https://ndlsearch.ndl.go.jp/help/api) for non-profit personal use (checked 2026-12-26). The app must say that it uses the NDL Search API, some data providers have their own terms, and parallel requests are limited.
+
+openBD also returns Japanese books without a key, but its [terms](https://openbd.jp/terms/) allow use only for promoting or introducing books and forbid changing the data, so NDL Search fits better.
