@@ -15,7 +15,7 @@ Last updated: 2026-12-26. Update this file whenever something is finished or ver
 | Upgrading a database with existing data to 003 | Real Postgres 16, with an owner that is not a superuser |
 | Upgrading existing nested series to 006 | Real Postgres 16, 17 and 18, two users and four levels: every book stays in its series and none ends up in a main series |
 | Running the previous API version on a newer database | Its own integration tests with 004, and then 005, added. So both can be applied before deploying |
-| NCL import tool | Unit tests, **with handmade CSV files** |
+| NCL import tool | Unit tests with handmade CSV files., plus the real run below |
 | Frontend: scanning, adding, nested series view, book details and editing, tags, status, editions, aliases, publisher groups and series groups with editing, merging series, import, themes, light and dark setting, 320px layout, tablet and desktop layouts from 700 to 1920px, cover grid, keyboard shortcuts, loading indicators, loading more on scroll, floating search and filters on phones | `web/tests/smoke.py`, **with a simulated camera and fake API**. The tablet and desktop part was also run in Playwright's WebKit |
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
 | Backup: export, encrypt, decrypt, restore | A production backup downloaded from Google Drive was decrypted and restored to an empty Postgres 18 on 2026-12-26. Row counts of all 17 tables matched production, and as `fuguruma_app` only the owner sees the books |
@@ -23,13 +23,14 @@ Last updated: 2026-12-26. Update this file whenever something is finished or ver
 | Production site: Cloudflare Worker, Azure Container Apps, Neon | Set up by hand on 2026-12-24. The API answers through the Worker, signed-out requests get 401, and the administrator signed in with a real Google account. Container Apps pulled the public GHCR image without signing in. The owner also imported a real Readmoo library there. The owner looked up two books there on 2026-12-26: Google Books answered, one book was not found and one had no publisher, which led to the lookup changes in `WebSources.cs` |
 | `deploy.yml` | Full run on GitHub, 2026-12-24: tests, images, Azure sign-in through OIDC, and the new revision starts |
 | `/api` proxy in `web/worker.ts` | Run locally with `wrangler dev` in front of the real API: JSON, POST, the sign-in redirect, the callback as a page navigation, and the home page for other paths |
-| `ncl-monthly.yml` | First run on GitHub, 2026-12-24, with `legacy_from=202401`: every month from 202401 to 202611 downloaded, 181,396 records, 22.2 MB |
+| `ncl-monthly.yml` | First run on GitHub, 2026-12-24, with `legacy_from=202401`: every month from 202401 to 202611 downloaded, 181,396 records, 22.2 MB. On 2026-12-26 with NBINet 2026 Q3 and the 2024 holdings: 37 original files stored on Google Drive and compared (`rclone check`, 0 differences), 215,811 books, 25.5 MB |
 | `backup.yml` | First run on GitHub, 2026-12-25: export of the production database, encryption and upload to Google Drive all succeeded, and the log shows no connection details |
 | No secrets in the first push | gitleaks 8.30.1 on the full git history (7 commits), 2026-12-24 |
 
 ## Never verified
 
 - [ ] The backup schedule, and whether the Google Drive authorization lasts beyond 7 days (it expires if the consent screen is still in "Testing")
+- [ ] Rebuilding `ncl.db` from the files on Google Drive (`rebuild`)
 - [ ] An NCL update without code changes reaching the running container (image tags now differ on every deployment)
 - [ ] Whether `keepalive` keeps schedules enabled beyond 60 days (not covered by GitHub's docs, only known after 60 days without commits)
 - [ ] Looking up books with a real Google Books key through Dynamic Links and `volumes/{id}` (covered by tests with fake responses only)
@@ -68,7 +69,7 @@ Include new, old and translated books, comics and foreign-language books. The re
 
 | Result | Do first |
 |---|---|
-| Most old books are not found | NCL holdings and NBINet CSV files, then the NBINet live lookup if NCL allows it |
+| Most old books are not found | NBINet live lookup, if NCL allows it |
 | Found, but the data often needs correcting | Better sources, or editing several books at once |
 | An Excel list already exists | CSV import |
 
@@ -82,7 +83,7 @@ Still open: check Readmoo's terms of service for restrictions.
 - Changing a book's cover
 - CSV import and export
 - Covers in the library list (`cover_url` is stored; the list shows a colored spine instead)
-- NCL holdings and NBINet CSV files, NBINet live lookup, Wikidata, NDL (see [data-sources.md](data-sources.md))
+- NBINet live lookup, Wikidata, NDL (see [data-sources.md](data-sources.md))
 - An interface for managing the allowlist of family and friends (SQL for now)
 - Syncing the theme across devices
 - A line of Chinese on the sign-in page for people who do not read Japanese (optional)

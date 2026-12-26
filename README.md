@@ -118,7 +118,7 @@ Save the whole JSON it prints as `GDRIVE_TOKEN`.
    ```
 2. Push to `main`. The "部署 API" (deploy API) workflow runs automatically. It needs the Azure settings from steps 5 and 6, and stops at the Azure sign-in without them.
 3. If the run stops at "確認映像檔是公開的" (check that the image is public), the packages were created as private. On your GitHub profile, open Packages and make both `<repo>/api` and `<repo>/ncl` public: Package settings → Danger Zone → Change visibility → Public. This is needed only once, and **a public package cannot be made private again**. Then re-run the failed job.
-4. Run the "更新國圖書目" (update NCL bibliography) workflow manually with `legacy_from` set to `202401`. It triggers another deployment when it finishes.
+4. Run the "更新國圖書目" (update NCL bibliography) workflow manually with `legacy_from` set to `202401`. It triggers another deployment when it finishes. It also stores the original files in the `Fuguruma/ncl` folder on Google Drive, using the `GDRIVE_*` secrets from step 6. If that fails, the data is still updated but the run is marked as failed.
 5. On an iPhone, open the site URL in Safari, then Share → Add to Home Screen.
 
 ### Disabled schedules
@@ -174,12 +174,12 @@ Readmoo has no public export feature. The app's "匯入讀墨" (import Readmoo) 
 - **Reading status belongs to the work.** Paper, ebook, old and new editions of one book share a `work`. Linking keeps the furthest progress, and after a split each keeps its own. The system only suggests possible matches and never merges them automatically.
 - **Data isolation has two layers**: EF Core query filters and Postgres RLS. `db/tests/` checks this before every deployment.
 - **The database schema is managed as SQL files**, not EF migrations, because RLS, views and search functions need SQL anyway. To change the schema, add `004_….sql` and update `Entities.cs` to match.
-- **NCL data has no series field**, so series must be entered by hand.
-- **The NCL list only covers the last 12 months**, so each month is added to the existing data. After a gap of more than 12 months, the months in between cannot be recovered.
+- **Series are only suggested.** The names come from the volume number in the title and from the library's series field, which is often just a publisher's label. The user taps one to fill it in.
+- **The NCL list only covers the last 12 months**, and the other two datasets show only their latest file, so each month is added to the existing data. The original files are kept on Google Drive. To rebuild everything from them, run "更新國圖書目" with `rebuild` checked.
 
 ## Data sources
 
-National Central Library, "[臺灣出版新書預告書訊](https://data.gov.tw/dataset/6730)" (upcoming books published in Taiwan), used under the Open Government Data License, version 1.0 (政府資料開放授權條款第 1 版). Google Books and Open Library are also used. The images on GHCR contain processed NCL data, which stays under that license and is not covered by the MIT license below.
+National Central Library, "[臺灣出版新書預告書訊](https://data.gov.tw/dataset/6730)" (upcoming books published in Taiwan), "[全國圖書書目資訊網(NBINet)](https://data.gov.tw/dataset/7502)" (union catalogue) and "[國家圖書館館藏書目資訊](https://data.gov.tw/dataset/27311)" (NCL holdings), used under the Open Government Data License, version 1.0 (政府資料開放授權條款第 1 版). Google Books and Open Library are also used. The images on GHCR contain processed NCL data, which stays under that license and is not covered by the MIT license below.
 
 ## License
 

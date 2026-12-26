@@ -6,15 +6,15 @@ NCL is Taiwan's National Central Library (國家圖書館).
 
 ## Lookup order
 
-`LookupService`: cache → NCL SQLite → Google Books → Open Library. Later sources only fill in fields missing from earlier ones. Nothing is cached when a book is not found or a source fails, so the next lookup tries again. The cache lasts 180 days, or one day when the author or publisher is missing, so that gaps can be filled later. Open Library is asked only when the author, publisher or cover is still missing.
+`LookupService`: cache → NCL SQLite → Google Books → Open Library. Later sources only fill in fields missing from earlier ones. For books that come only from the holdings or NBINet files, Google Books provides the title and author and NCL the publisher, because library titles often lack the volume number. Nothing is cached when a book is not found or a source fails, so the next lookup tries again. The cache lasts 180 days, or one day when the author or publisher is missing, so that gaps can be filled later. Open Library is asked only when the author, publisher or cover is still missing.
 
 | Source | State | Used for |
 |---|---|---|
-| NCL monthly CSV | Written, **never run on a real file** | New books in Taiwan since 2024-01 |
+| NCL monthly CSV | In use | New books in Taiwan since 2024-01 |
 | Google Books | Written, parser tested with sample data | Covers, older books, foreign books |
 | Open Library | Written, parser tested with sample data | Foreign books |
 | Readmoo library | Written, **never tested with a real account** | Ebooks |
-| NCL holdings and NBINet CSV files | Not built, files checked | More books in Taiwan, and series |
+| NCL holdings and NBINet CSV files | In use | More books in Taiwan, and series suggestions |
 | NBINet live lookup | Not built, **needs NCL's permission** | Older books in Taiwan |
 | NDL Search | Not built | Japanese books |
 | Wikidata | Not built | Suggestions for author aliases and parent companies |
@@ -30,7 +30,7 @@ NCL is Taiwan's National Central Library (國家圖書館).
 - **There is no series field.** The author field mixes roles such as author, translator and illustrator, which `AuthorText.Parse` separates.
 - About 143,000 records since 2024-01. This figure comes from another developer's notes.
 
-Still unknown: whether GitHub's machines can reach the NCL and data.gov.tw. If they cannot, download the files by hand and import them with `--files a.csv b.csv`.
+GitHub's machines can reach both NCL and data.gov.tw. If that ever changes, download the files by hand and import them with `--files a.csv b.csv`.
 
 ## Google Books
 
@@ -90,7 +90,7 @@ Sources: [Kobo schema](https://ogkevin.github.io/kobo.koplugin/dev/database/kobo
 
 ### NCL holdings and NBINet CSV files (open data)
 
-Checked on 2026-12-26 by downloading the files. Both use the Open Government Data License, version 1.0, like the monthly list, so they can be added to `ncl.db` in the same way.
+Checked on 2026-12-26 by downloading the files. Both use the Open Government Data License, version 1.0, like the monthly list, so `build_ncl.py` adds them to `ncl.db`.
 
 | Dataset | File | ISBNs from Taiwan | Not in `ncl.db` yet | Series |
 |---|---|---|---|---|
@@ -99,6 +99,12 @@ Checked on 2026-12-26 by downloading the files. Both use the Open Government Dat
 
 - Together they add about 34,400 books to the 181,396 in `ncl.db`, mostly from 2022 and 2023. Coverage of older books stays patchy.
 - Each dataset lists only its latest file, so they have to be collected as they appear, like the monthly list. How long each file stays is unknown.
+- **All original files are stored on Google Drive first**, in `Fuguruma/ncl`, as `<kind>-<period>-<hash>.csv.gz`. The hash of the content is in the name, so nothing is uploaded twice and a corrected file never replaces the old one.
+- The monthly list has priority (`rank` 0), then NBINet (1), then holdings (2). A lower source only adds missing books and fills empty fields. When the monthly list later includes a book, its data replaces theirs.
+- Only books with a Taiwanese ISBN (957, 986, 626) are imported. Google Books and Open Library have better titles and author names for foreign books.
+- Libraries write full company names, the monthly list short ones. Publishers are renamed to the short form by comparing books that are in both.
+- Foreign authors appear here only by translated surname ("奈斯博 (Nesbø, Jo)"), which is not the name printed on the book, so they are left out.
+- `集叢` is mostly a publisher's label ("Boy comic", "輕小說"), so it is only offered as a suggestion.
 - `ISBN` can hold several numbers and notes: `6263000740; 9786263000742`, `9789864309924 (平裝) : NT$500`.
 - 27311 has place, publisher and year in one field (`新北市 : 新文京開發出版股份有限公司, 2024.01`). 7502 has them separately, and `集叢` holds series and number (`職場競爭力Up`, `樂活 ; 8`).
 - The monthly list has no files before 2024-01: 201910, 202010 and 202312 return 404.

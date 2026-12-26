@@ -148,6 +148,8 @@ Both were evaluated as a database.
 - Bundled in the image, so lookups use none of Neon's storage or hours.
 - Built as a separate data image placed below the application layer, so ordinary code changes do not upload it again.
 - Each month is added to the previous version, because the source lists only the last 12 months. See [data-sources.md](data-sources.md) for details.
+- Original files go to Google Drive before they are merged, because only the merged result was kept until 2026-12-26 and a field left out then could never be added later. The monthly update still builds on the previous version, not on Drive, so an expired Drive authorization does not stop it. The run is marked as failed instead, so that the owner is notified.
+- Series from the library data are suggestions, not prefilled. Most are publisher's labels and would fill the owner's series list with names like "輕小說".
 
 ## Deployment
 
