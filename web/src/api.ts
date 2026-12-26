@@ -28,6 +28,8 @@ export interface WorkDetail { workId: string; status: Status; finishedOn: string
 export interface BookEdit {
   title: string; isbn: string; authors: Credit[]; publisher: string; series: string; seriesNo: number | null; pubDate: string; note: string; copies: CopyDetail[]
 }
+/** 和後端一致：前後空白和開頭的 # 不算 */
+export const cleanTag = (s: string) => s.trim().replace(/^[#＃]+/, '').trim()
 export interface TagRow { name: string; count: number }
 /** 修改現有的一組：只送有變動的成員 */
 export interface Edit { name: string; add: string[]; remove: string[] }
@@ -36,7 +38,7 @@ export interface ImportItem { externalId: string; title: string; type: string; s
 export interface ImportResult { added: number; attached: number; updated: number; unchanged: number }
 export interface BookInput {
   isbn: string; title: string; authors: Credit[]; publisher: string; series: string; seriesNo: number | null
-  pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status
+  pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status; tags: string[]
 }
 export interface Named { id: string; name: string }
 /** count 包含底下各層。aliases 是合併進來的舊名稱 */

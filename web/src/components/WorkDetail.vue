@@ -54,7 +54,7 @@ function remove(e: EditionDetail) {
         <label v-for="(label, s) in statusLabel" :key="s"><input type="radio" name="detail-status" :checked="work.status === s" @change="setStatus(s)" />{{ label }}</label>
       </div>
       <label v-if="work.status === 'finished' && work.finishedOn" class="done">讀完的日期<input type="date" :value="work.finishedOn" required @change="($event.target as HTMLInputElement).value && setStatus('finished', ($event.target as HTMLInputElement).value)" /></label>
-      <TagEditor :tags="work.tags" :busy="busy" @change="(tags) => act(() => api.setTags(id, tags))" @search="emit('search', $event)" />
+      <TagEditor :tags="work.tags" :busy="busy" searchable @change="(tags) => act(() => api.setTags(id, tags))" @search="emit('search', $event)" />
       <section v-for="e in work.editions" :key="e.id" class="card">
         <BookEdit v-if="editing === e.id" :edition="e" @cancel="editing = ''" @saved="editing = ''; act(async () => {})" />
         <template v-else>

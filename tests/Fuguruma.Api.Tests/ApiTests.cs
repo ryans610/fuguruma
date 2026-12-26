@@ -315,6 +315,26 @@ public sealed class ApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task 新增書時一起加標籤和推薦人()
+    {
+        var u = await api.UserAsync();
+        object New(string? isbn, params string[] tags) => new { isbn, title = "新書", kind = "paper", tags, authors = new[] { new { name = "甲" + _tag, role = "著" }, new { name = "乙" + _tag, role = "推薦人" } } };
+        var isbn = NewIsbn();
+        var book = await u.Post("/api/books", New(isbn, " 錯印版 ", "#錯印版", ""));
+        var work = await u.Get($"/api/works/{Id(book, "workId")}");
+        Assert.Equal("錯印版", Assert.Single(work.GetProperty("tags").EnumerateArray()).GetString());
+        Assert.Equal(["著", "推薦人"], work.GetProperty("editions")[0].GetProperty("authors").EnumerateArray().Select(a => a.GetProperty("role").GetString()!));
+
+        // 已經有這本：只多一個版本，標籤不變
+        Assert.False((await u.Post("/api/books", New(isbn, "別的"))).GetProperty("isNew").GetBoolean());
+        Assert.Equal(1, (await u.Get("/api/tags")).GetArrayLength());
+
+        // 標籤太長就整本都不存
+        Assert.Equal(HttpStatusCode.BadRequest, await u.Status(HttpMethod.Post, "/api/books", New(NewIsbn(), new string('長', 51))));
+        Assert.Equal(1, (await u.Get("/api/books")).GetProperty("total").GetInt32());
+    }
+
+    [Fact]
     public async Task 自訂標籤()
     {
         var u = await api.UserAsync();

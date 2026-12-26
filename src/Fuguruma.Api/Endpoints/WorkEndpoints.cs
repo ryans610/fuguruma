@@ -56,8 +56,7 @@ public static class WorkEndpoints
 
         api.MapPut("/works/{id:guid}/tags", async (Guid id, TagsInput r, AppDb db, CancellationToken ct) =>
         {
-            var tags = (r.Tags ?? []).Select(TagName).Where(t => t != "").Distinct().ToList();
-            if (tags.Any(t => t.Length > MaxTag)) return Results.Problem($"標籤最多 {MaxTag} 個字", statusCode: 400);
+            if (!TryTags(r.Tags, out var tags)) return TagTooLong();
             if (!await db.Works.AnyAsync(w => w.Id == id, ct)) return Results.NotFound();
             var old = await db.WorkTags.Where(t => t.WorkId == id).ToListAsync(ct);
             db.WorkTags.RemoveRange(old.Where(o => !tags.Contains(o.Name)));
@@ -72,7 +71,7 @@ public static class WorkEndpoints
         api.MapPost("/tags/rename", async (RenameTagInput r, AppDb db, CancellationToken ct) =>
         {
             var name = TagName(r.NewName);
-            if (name.Length > MaxTag) return Results.Problem($"標籤最多 {MaxTag} 個字", statusCode: 400);
+            if (name.Length > MaxTag) return TagTooLong();
             if (name == r.Name) return Results.NoContent();
             var old = await db.WorkTags.Where(t => t.Name == r.Name).ToListAsync(ct);
             db.WorkTags.RemoveRange(old);
@@ -112,6 +111,12 @@ public static class WorkEndpoints
 
     /// <summary>有人習慣打 #，拿掉後才不會變成兩個標籤。</summary>
     private static string TagName(string? s) => (s ?? "").Trim().TrimStart('#', '＃').Trim();
+    public static IResult TagTooLong() => Results.Problem($"標籤最多 {MaxTag} 個字", statusCode: 400);
+    public static bool TryTags(string[]? input, out List<string> tags)
+    {
+        tags = [.. (input ?? []).Select(TagName).Where(t => t != "").Distinct()];
+        return tags.All(t => t.Length <= MaxTag);
+    }
 
     public static Task<List<SuggestionRow>> SuggestAsync(AppDb db, Guid? work, CancellationToken ct) =>
         db.Database.SqlQuery<SuggestionRow>($"select * from suggest_links({work}::uuid)").ToListAsync(ct);

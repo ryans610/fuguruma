@@ -8,7 +8,7 @@ namespace Fuguruma.Api.Endpoints;
 
 public sealed record AuthorInput(string Name, string? Role);
 public sealed record BookInput(string? Isbn, string Title, AuthorInput[]? Authors, string? Publisher, string? Series, decimal? SeriesNo,
-    string? PubDate, string? CoverUrl, string? Note, string Kind, string? Platform, string? Location, string? Status);
+    string? PubDate, string? CoverUrl, string? Note, string Kind, string? Platform, string? Location, string? Status, string[]? Tags);
 /// <summary>Id 是現有的持有版本；沒有就新增，沒列出來的就刪除。</summary>
 public sealed record CopyInput(Guid? Id, string Kind, string? Platform, string? Location);
 public sealed record BookEdit(string? Isbn, string? Title, AuthorInput[]? Authors, string? Publisher, string? Series, decimal? SeriesNo,
@@ -59,6 +59,7 @@ public static class BookEndpoints
             if (r.Kind is not ("paper" or "ebook")) return Results.Problem("kind 只能是 paper 或 ebook", statusCode: 400);
             if (r.Status is not (null or "unread" or "reading" or "finished")) return Results.Problem("閱讀狀態不正確", statusCode: 400);
             if (string.IsNullOrWhiteSpace(r.Title)) return Results.Problem("書名不能空白", statusCode: 400);
+            if (!WorkEndpoints.TryTags(r.Tags, out var tags)) return WorkEndpoints.TagTooLong();
             long? isbn = null;
             if (!string.IsNullOrWhiteSpace(r.Isbn))
             {
@@ -74,6 +75,7 @@ public static class BookEndpoints
                 var work = new Work();
                 WorkEndpoints.SetStatus(work, r.Status ?? "unread");
                 db.Works.Add(work);
+                db.WorkTags.AddRange(tags.Select(t => new WorkTag { WorkId = work.Id, Name = t }));
                 book = new Book
                 {
                     WorkId = work.Id,

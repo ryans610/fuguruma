@@ -7,7 +7,7 @@ export interface BookFieldValues { title: string; authors: Credit[]; publisher: 
 defineProps<{ isbnLocked?: boolean; hints?: SeriesHint[] }>()
 const f = defineModel<BookFieldValues>({ required: true })
 const id = useId()
-const roles = ['著', '譯', '編', '編著', '主編', '繪', '文', '圖', '攝影']
+const roles = ['著', '譯', '編', '編著', '主編', '繪', '文', '圖', '攝影', '推薦人']
 const seriesNames = ref<string[]>([])
 onMounted(async () => { seriesNames.value = [...new Set((await api.series().catch(() => [])).map((s) => s.name))] })
 </script>
@@ -20,7 +20,7 @@ onMounted(async () => { seriesNames.value = [...new Set((await api.series().catc
       <select v-model="a.role" :aria-label="`第 ${i + 1} 位的職責`"><option v-for="r in roles.includes(a.role) ? roles : [a.role, ...roles]" :key="r">{{ r }}</option></select>
       <button type="button" class="quiet" :aria-label="`移除第 ${i + 1} 位`" @click="f.authors.splice(i, 1)">移除</button>
     </div>
-    <button type="button" class="quiet" @click="f.authors.push({ name: '', role: f.authors.length ? '譯' : '著' })">新增作者或譯者</button>
+    <button type="button" class="quiet" @click="f.authors.push({ name: '', role: f.authors.length ? '譯' : '著' })">新增作者、譯者或推薦人</button>
   </fieldset>
   <label>出版社<input v-model="f.publisher" /></label>
   <div class="row">

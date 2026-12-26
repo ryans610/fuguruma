@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { api, messageOf, platforms, statusLabel, type BookInfo, type Kind, type Status, type Suggestion } from '../api'
+import { api, cleanTag, messageOf, platforms, statusLabel, type BookInfo, type Kind, type Status, type Suggestion } from '../api'
 import BookFields from './BookFields.vue'
+import TagEditor from './TagEditor.vue'
 
 const props = defineProps<{ isbn: string; info: BookInfo | null; ownedKinds: Kind[]; ownedTitle?: string }>()
 const emit = defineEmits<{ saved: [title: string, workId: string, similar: Suggestion[]]; cancel: [] }>()
@@ -19,6 +20,8 @@ const f = ref({
   platform: memory.platform ?? '', location: memory.location ?? '',
   status: 'unread' as Status,
 })
+const tags = ref<string[]>([])
+const tagText = ref('')
 const busy = ref(false)
 const error = ref('')
 
@@ -28,7 +31,7 @@ async function save() {
   error.value = ''
   try {
     const no = b.seriesNo === '' ? null : Number(b.seriesNo)
-    const r = await api.addBook({ ...b, authors: b.authors.filter((a) => a.name.trim()), seriesNo: no, coverUrl: props.info?.coverUrl ?? null,
+    const r = await api.addBook({ ...b, tags: [...new Set([...tags.value, cleanTag(tagText.value)])].filter(Boolean), authors: b.authors.filter((a) => a.name.trim()), seriesNo: no, coverUrl: props.info?.coverUrl ?? null,
       platform: b.kind === 'ebook' ? b.platform : '', location: b.kind === 'paper' ? b.location : '' })
     try { localStorage.setItem('last-copy', JSON.stringify({ kind: b.kind, platform: b.platform, location: b.location })) } catch { /* 無痕模式 */ }
     emit('saved', b.title, r.workId, r.similar)
@@ -58,6 +61,8 @@ async function save() {
     <div v-if="!ownedTitle" class="segment three" role="radiogroup" aria-label="閱讀狀態">
       <label v-for="(label, s) in statusLabel" :key="s"><input v-model="f.status" type="radio" :value="s" />{{ label }}</label>
     </div>
+
+    <TagEditor v-if="!ownedTitle" v-model:text="tagText" :tags="tags" :busy="busy" @change="tags = $event" />
 
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="info" class="source">資料來源：{{ info.source }}</p>
