@@ -9,6 +9,7 @@ void Check(string what, object? actual, object? expected)
     Console.Error.WriteLine($"FAIL {what}: 得到 {actual}，預期 {expected}");
 }
 object? N(string? s) => Isbn.TryNormalize(s, out var v) ? v : null;
+string S(IEnumerable<SeriesHint> hints) => string.Join("|", hints.Select(h => $"{h.Name}:{h.No}"));
 string A(string? s) => string.Join("|", AuthorText.Parse(s).Select(c => $"{c.Name}:{c.Role}"));
 
 Check("13 碼", N("978-0-306-40615-7"), 9780306406157L);
@@ -28,6 +29,18 @@ Check("名字結尾是文", A("陳志文"), "陳志文:著");
 Check("名字結尾是文加職責", A("陳志文著"), "陳志文:著");
 Check("西文姓名", A("Carle, Eric"), "Carle, Eric:著");
 Check("空字串", A(""), "");
+
+Check("書名的冊次", S(SeriesText.FromTitle("放學後堤防日誌 (第13冊)")), "放學後堤防日誌:13");
+Check("書名的卷次", S(SeriesText.FromTitle("小羊駝 (卷2)")), "小羊駝:2");
+Check("書名的集數加註記", S(SeriesText.FromTitle("無職轉生～到了異世界～ (25)(小說)")), "無職轉生～到了異世界～:25");
+Check("書名的原文不算", S(SeriesText.FromTitle("聖女= 聖女であること (第2冊)")), "聖女:2");
+Check("書名結尾的數字", S(SeriesText.FromTitle("少女終末旅行. 3")), "少女終末旅行:3");
+Check("年份不是集數", S(SeriesText.FromTitle("實用技巧 (2024)")), "");
+Check("沒有集數", S(SeriesText.FromTitle("安達與島村99.9")), "");
+Check("集叢", S(SeriesText.FromCatalog("浮文字; 藍海系列 ; E244; 樂活 ; 8.")), "浮文字:|藍海系列:|樂活:8");
+Check("集叢的副名稱", S(SeriesText.FromCatalog("貓戰士八部曲. 無星氏族 ; 3.")), "貓戰士八部曲. 無星氏族:3");
+Check("集叢的原文", S(SeriesText.FromCatalog("青文文庫 = CW novel")), "青文文庫:");
+Check("沒有集叢", S(SeriesText.FromCatalog("")), "");
 
 Console.WriteLine(failed == 0 ? "全部通過" : $"{failed} 項失敗");
 return failed == 0 ? 0 : 1;

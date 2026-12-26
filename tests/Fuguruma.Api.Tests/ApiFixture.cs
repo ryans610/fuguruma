@@ -25,7 +25,7 @@ namespace Fuguruma.Api.Tests;
 public sealed class ApiFixture : IAsyncLifetime
 {
     public const string Origin = "https://fuguruma.example";
-    public const long NclIsbn = 9789571234564;
+    public const long NclIsbn = 9789571234564, CatalogIsbn = 9789571234571;
 
     private static readonly string Admin = Environment.GetEnvironmentVariable("FUGURUMA_TEST_DB")
         ?? "Host=localhost;Username=postgres;Password=test;Database=postgres";
@@ -58,8 +58,10 @@ public sealed class ApiFixture : IAsyncLifetime
             await ncl.OpenAsync();
             await using var cmd = ncl.CreateCommand();
             cmd.CommandText = $"""
-                create table book (isbn integer primary key, title text not null, author text not null, publisher text not null, pub_date text not null);
-                insert into book values ({NclIsbn}, '國圖的書', '某作者著; 某譯者譯', '國圖出版社', '2025-01');
+                create table book (isbn integer primary key, title text not null, author text not null, publisher text not null, pub_date text not null,
+                  series text not null default '', rank integer not null default 0);
+                insert into book values ({NclIsbn}, '國圖的書', '某作者著; 某譯者譯', '國圖出版社', '2025-01', '書系甲; 書系乙 ; 8', 0),
+                  ({CatalogIsbn}, '編目的書', '', '國圖出版社', '2020', '書系丙', 1);
                 """;
             await cmd.ExecuteNonQueryAsync();
         }

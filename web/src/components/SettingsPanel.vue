@@ -38,7 +38,7 @@ async function logout() {
   <footer class="about">
     <Wordmark />
     <LibrarySeal />
-    <p>部分書目資料來自國家圖書館「臺灣出版新書預告書訊」，依政府資料開放授權條款第 1 版使用。</p>
+    <p>部分書目資料來自國家圖書館「臺灣出版新書預告書訊」「全國圖書書目資訊網(NBINet)」「國家圖書館館藏書目資訊」，依政府資料開放授權條款第 1 版使用。</p>
     <a href="/privacy">隱私權政策</a>
   </footer>
 </template>

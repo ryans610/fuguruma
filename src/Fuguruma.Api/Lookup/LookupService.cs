@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Fuguruma.Api.Data;
+using Fuguruma.Core;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fuguruma.Api.Lookup;
 
-/// <summary>查詢順序：快取 → 國圖 → Google Books → Open Library。缺的欄位由後面的來源補上。</summary>
+/// <summary>查詢順序：快取 → 國圖 → Google Books → Open Library。缺的欄位由後面的來源補上。
+/// 國圖資料中屬於圖書館編目的書，改以 Google Books 的書名和作者為主、國圖的出版社為主。</summary>
 public sealed class LookupService(AppDb db, NclIndex ncl, GoogleBooks google, OpenLibrary open, ILogger<LookupService> log)
 {
     /// <summary>缺作者或出版社的只留一天，來源補上資料後才查得到。</summary>
@@ -29,12 +31,19 @@ public sealed class LookupService(AppDb db, NclIndex ncl, GoogleBooks google, Op
 
         var info = await Try("國圖", () => ncl.FindAsync(isbn, ct));
         var g = await Try("Google Books", () => google.FindAsync(isbn, ct));
-        info = info?.FillFrom(g) ?? g;
+        info = info switch
+        {
+            null => g,
+            { FromCatalog: true } when g is not null => g.FillFrom(info) with { Publisher = info.Publisher != "" ? info.Publisher : g.Publisher },
+            _ => info.FillFrom(g),
+        };
         if (info is null or { CoverUrl: null } or { IsComplete: false })
         {
             var o = await Try("Open Library", () => open.FindAsync(isbn, ct));
             info = info?.FillFrom(o) ?? o;
         }
+        // 書名推出來的比圖書館的集叢準，放前面
+        info = info is null ? null : info with { Series = [.. SeriesText.FromTitle(info.Title).Concat(info.Series).DistinctBy(s => s.Name)] };
         if (info is null || !allAnswered) return info;   // 查不到或有來源出錯就不快取，下次再試
 
         if (cached is null) db.LookupCaches.Add(cached = new LookupCache { Isbn = isbn, Payload = "" });

@@ -96,7 +96,7 @@ def api(route):
         return route.fulfill(json=dict(name='測試', isAdmin=True)) if signed_in else route.fulfill(status=401, body='')
     if path.startswith('/lookup'):
         return route.fulfill(json=dict(isbn=path.split('/')[-1], owned=None, ownedKinds=[], info=dict(title='山徑筆記', authors=[dict(name='陳志文', role='著')],
-                                       publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館')))
+                                       publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館', series=[dict(name='山徑', no=3), dict(name='綠野文庫', no=None)])))
     if path.startswith('/books?'):
         found = [w for w in WORKS if ('status=' not in path or f"status={w['status']}" in path) and ('series=' not in path or ('series=s1' in path and w['series']))]
         if 'series=s5' in path:
@@ -339,8 +339,13 @@ def test_app(browser, readmoo_file):
 
     g.goto(URL + '/scan'); g.wait_for_selector('.card', timeout=20000)
     ok('掃碼：忽略價格條碼，認出 ISBN', g.locator('label:has-text("ISBN") input').input_value() == ISBN); shot('2-掃描')
+    field = lambda n: g.input_value(f'.card label:has-text("{n}") input')
+    ok('入庫：可能的系列只列出，不自動填', g.locator('.hints button').all_inner_texts() == ['山徑（3）', '綠野文庫'] and (field('系列'), field('集數')) == ('', ''))
+    g.click('.hints button >> nth=0'); first = (field('系列'), field('集數')); shot('2-系列建議'); g.click('.hints button >> nth=1')
+    ok('入庫：點一下填入，換另一個會清掉集數', first == ('山徑', '3') and (field('系列'), field('集數')) == ('綠野文庫', ''), first)
+    g.click('.hints button >> nth=0')
     g.locator('.card').get_by_text('已閱讀').click(); g.click('text=加入藏書'); g.wait_for_selector('.suggest')
-    ok('入庫：送出的資料', sent[-1][1] == '/books' and sent[-1][2]['status'] == 'finished' and sent[-1][2]['title'] == '山徑筆記')
+    ok('入庫：送出的資料', sent[-1][1] == '/books' and sent[-1][2]['status'] == 'finished' and sent[-1][2]['title'] == '山徑筆記' and (sent[-1][2]['series'], sent[-1][2]['seriesNo']) == ('山徑', 3))
     g.click('.suggest >> text=連在一起'); g.wait_for_selector('.suggest', state='detached')
     ok('入庫後連結版本', sent[-1][2] == dict(workIds=['w3', 'w9']))
 

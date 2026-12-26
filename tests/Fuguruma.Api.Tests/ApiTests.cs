@@ -657,8 +657,24 @@ public sealed class ApiTests(ApiFixture api)
             Assert.Equal(["某作者", "某譯者"], info.GetProperty("authors").EnumerateArray().Select(a => a.GetProperty("name").GetString()!));
         }
         Assert.Equal(1, app.Web.OpenLibraryCalls);   // 第二次走快取
+        Assert.Equal([("書系甲", null), ("書系乙", 8m)], Hints((await u.Get($"/api/lookup/{ApiFixture.NclIsbn}")).GetProperty("info")));
 
         Assert.Equal(JsonValueKind.Null, (await u.Get($"/api/lookup/{NewIsbn()}")).GetProperty("info").ValueKind);
+    }
+
+    private static (string, decimal?)[] Hints(JsonElement info) =>
+        [.. info.GetProperty("series").EnumerateArray().Select(s => (s.GetProperty("name").GetString()!, s.GetProperty("no").ValueKind == JsonValueKind.Null ? (decimal?)null : s.GetProperty("no").GetDecimal()))];
+
+    [Fact]
+    public async Task 圖書館編目的書以Google的書名和國圖的出版社為主()
+    {
+        await using var app = api.CreateApp(googleBooksKey: "fake");
+        app.Web.GoogleBooks = _ => $$"""{"items":[{"volumeInfo":{"title":"編目的書 (3)","authors":["甲"],"publisher":"Guo tu","industryIdentifiers":[{"identifier":"{{ApiFixture.CatalogIsbn}}"}]} }]}""";
+        var u = await api.UserAsync();
+        var info = (await (u with { Http = Clone(u, app) }).Get($"/api/lookup/{ApiFixture.CatalogIsbn}")).GetProperty("info");
+        Assert.Equal(["編目的書 (3)", "國圖出版社", "2020"], new[] { "title", "publisher", "pubDate" }.Select(p => info.GetProperty(p).GetString()));
+        Assert.Equal([("編目的書", 3m), ("書系丙", null)], Hints(info));
+        Assert.False(info.TryGetProperty("fromCatalog", out _));
     }
 
     /// <summary>圖書館提供的舊書：ISBN 搜尋不到或欄位不齊，要靠 Dynamic Links 的編號取得完整資料。</summary>

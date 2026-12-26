@@ -62,6 +62,7 @@ button:disabled { opacity: .55; }
 .card .head img { border-radius: .25rem; }
 fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .5rem; }
 legend { font-size: .875rem; color: var(--muted); padding: 0; margin-bottom: .25rem; }
+.hints { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; } .hints .hint { flex-basis: 100%; } .hints button { white-space: normal; overflow-wrap: anywhere; text-align: left; font-size: .9375rem; }
 .notice { background: var(--notice); border-radius: .5rem; padding: .625rem .75rem; }
 .segment { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: .5rem; overflow: hidden; background: var(--panel); }
 .segment.three { grid-template-columns: repeat(3, 1fr); }

@@ -45,7 +45,7 @@ async function save() {
       <label class="grow">書名<input v-model="f.title" required :readonly="!!ownedTitle" /></label>
     </div>
 
-    <BookFields v-if="!ownedTitle" v-model="f" :isbn-locked="!!isbn" />
+    <BookFields v-if="!ownedTitle" v-model="f" :isbn-locked="!!isbn" :hints="info?.series" />
 
     <div class="segment" role="radiogroup" aria-label="版本">
       <label><input v-model="f.kind" type="radio" value="paper" />紙本</label>

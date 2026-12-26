@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { onMounted, ref, useId } from 'vue'
-import { api, type Credit } from '../api'
+import { api, type Credit, type SeriesHint } from '../api'
 
 /** 新增和編輯共用的書目欄位 */
 export interface BookFieldValues { title: string; authors: Credit[]; publisher: string; series: string; seriesNo: string | number; isbn: string; pubDate: string }
-defineProps<{ isbnLocked?: boolean }>()
+defineProps<{ isbnLocked?: boolean; hints?: SeriesHint[] }>()
 const f = defineModel<BookFieldValues>({ required: true })
 const id = useId()
 const roles = ['著', '譯', '編', '編著', '主編', '繪', '文', '圖', '攝影']
@@ -26,6 +26,10 @@ onMounted(async () => { seriesNames.value = [...new Set((await api.series().catc
   <div class="row">
     <label class="grow">系列<input v-model="f.series" :list="id" /></label>
     <label class="short">集數<input v-model="f.seriesNo" type="number" inputmode="decimal" step="any" min="0" /></label>
+  </div>
+  <div v-if="hints?.length" class="hints" role="group" aria-label="可能的系列">
+    <span class="hint">可能的系列或出版社書系，點一下填入</span>
+    <button v-for="h in hints" :key="h.name" type="button" @click="f.series = h.name; f.seriesNo = h.no ?? ''">{{ h.name }}{{ h.no === null ? '' : `（${h.no}）` }}</button>
   </div>
   <datalist :id="id"><option v-for="s in seriesNames" :key="s" :value="s" /></datalist>
   <div class="row">

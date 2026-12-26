@@ -2,7 +2,9 @@ import { track } from './loading'
 
 export type Kind = 'paper' | 'ebook'
 export interface Credit { name: string; role: string }
-export interface BookInfo { title: string; authors: Credit[]; publisher: string; pubDate: string; coverUrl: string | null; source: string }
+export interface BookInfo { title: string; authors: Credit[]; publisher: string; pubDate: string; coverUrl: string | null; source: string; series: SeriesHint[] }
+/** 可能的系列，集數不一定有 */
+export interface SeriesHint { name: string; no: number | null }
 export interface Lookup { isbn: string; owned: { id: string; title: string } | null; ownedKinds: Kind[]; info: BookInfo | null }
 export type Status = 'unread' | 'reading' | 'finished'
 export const statusLabel: Record<Status, string> = { unread: '尚未閱讀', reading: '閱讀中', finished: '已閱讀' }
