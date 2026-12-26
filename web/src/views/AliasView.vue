@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, reactive, ref, watch, type Ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { api, groupLabel, messageOf, type Edit, type Named } from '../api'
+import { api, groupLabel, messageOf, toShare, type Edit, type Named, type Share } from '../api'
 import DockHint from '../components/DockHint.vue'
 import GroupEditor from '../components/GroupEditor.vue'
 import NamePicker from '../components/NamePicker.vue'
@@ -10,10 +10,12 @@ import PickedNames from '../components/PickedNames.vue'
 import SameBooks from '../components/SameBooks.vue'
 import SearchBox from '../components/SearchBox.vue'
 import SeriesGroups from '../components/SeriesGroups.vue'
+import ShareSelect from '../components/ShareSelect.vue'
 import TagNames from '../components/TagNames.vue'
+import { inGroup } from '../sharing'
 import { mayLeave } from '../unsaved'
 
-interface Row extends Named { targetId: string | null; isOverride: boolean; inBooks: boolean }
+interface Row extends Named { targetId: string | null; isOverride: boolean; inBooks: boolean; shared?: number | null }
 const isAdmin = inject<Ref<boolean>>('isAdmin')!
 const tab = ref<'authors' | 'publishers' | 'series' | 'tags' | 'works'>(useRoute().query.tab === 'works' ? 'works' : 'authors')
 const tabs = { authors: '作者', publishers: '出版社', series: '系列', tags: '標籤', works: '版本' } as const
@@ -78,7 +80,17 @@ const candidates = computed(() => {
     return { id: n.id, name: n.name, sub: now && now !== n.name ? `目前是「${now}」` : undefined }
   })
 })
-function save(e: Edit) {
+/** 這位作者或這家出版社的書要不要開放給群組 */
+const share = ref<Share>('default')
+const shareNow = () => toShare(names.value.find((n) => (editing.value?.only ? n.id : n.targetId) === editing.value?.id && typeof n.shared === 'number')?.shared)
+async function save(e: Edit) {
+  const { id, only, group } = editing.value!
+  const kept = [...members.value.map((m) => m.id).filter((x) => !e.remove.includes(x)), ...e.add], was = shareNow()
+  // 只改開放設定時，不用替沒有整理過的名稱建立對應
+  if (!only || e.add.length || e.remove.length || e.aliases.length || e.name !== editing.value!.name) await saveNames(e)
+  if (!group && share.value !== was) await (tab.value === 'authors' ? api.shareAuthors : api.sharePublishers)(kept.length ? kept : [id], share.value)
+}
+function saveNames(e: Edit) {
   const { id, group, only } = editing.value!
   if (only) return linkTo([id, ...e.add].filter((x) => !e.remove.includes(x)), e.name, e.aliases)
   if (!group) return (tab.value === 'authors' ? api.editAuthor : api.editPublisher)(id, e)
@@ -86,7 +98,7 @@ function save(e: Edit) {
 }
 
 const editName = (n: Row) => edit(n.targetId ? { id: n.targetId, name: targetName(n.targetId) ?? n.name, group: false } : { id: n.id, name: n.name, group: false, only: true })
-function edit(e: NonNullable<typeof editing.value>) { if (mayLeave()) editing.value = e }
+function edit(e: NonNullable<typeof editing.value>) { if (mayLeave()) { editing.value = e; share.value = shareNow() } }
 /** 最寬時清單和編輯畫面並排，勾選別的就收起編輯 */
 function tick(e: MouseEvent) { if (editing.value) { if (mayLeave()) editing.value = null; else e.preventDefault() } }
 function toggle(n: Row) {
@@ -109,7 +121,7 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
 </script>
 
 <template>
-  <main :class="{ picking: picked.size, split: tab !== 'works' }">
+  <main class="split" :class="{ picking: picked.size }">
     <PageHeader title="整理" />
     <div :key="tabRun" class="segment five" role="radiogroup" aria-label="類型">
       <label v-for="(label, t) in tabs" :key="t"><input type="radio" name="tab" :checked="tab === t" @change="turn(t)" />{{ label }}</label>
@@ -154,6 +166,7 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
               <span>{{ n.name }}</span>
               <span v-if="n.targetId && targetName(n.targetId) !== n.name" class="sub">→ {{ targetName(n.targetId) }}</span>
               <span v-if="groupName(n.targetId)" class="sub">{{ groupLabel(groupName(n.targetId)!) }}</span>
+              <span v-if="inGroup && typeof n.shared === 'number'" class="sub">{{ n.shared ? '開放' : '不開放' }}</span>
               <span v-if="n.isOverride" class="sub">（只有你）</span>
             </label>
             <button class="quiet" :aria-label="`編輯 ${n.name}`" @click="editName(n)">編輯</button>
@@ -180,8 +193,10 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
       <DockHint v-else-if="!editing"><p>勾選名稱後在這裡設定，或點已經設定好的一組來編輯。</p></DockHint>
 
       <GroupEditor v-if="editing" :key="editing.id" :title="editing.group ? '編輯集團' : `編輯${word.one}`" :name="editing.name" :name-label="editing.group ? '集團名稱' : '代表名稱'"
-        :options="editing.group ? undefined : targets.map((t) => t.name)" :members="members" :member-label="editing.group ? '出版社' : '名稱'" :candidates="candidates" :typed="!editing.group" :save="save"
-        @close="editing = null" @saved="editing = null; load()" />
+        :options="editing.group ? undefined : targets.map((t) => t.name)" :members="members" :member-label="editing.group ? '出版社' : '名稱'" :candidates="candidates" :typed="!editing.group" :touched="share !== shareNow()" :save="save"
+        @close="editing = null" @saved="editing = null; load()">
+        <ShareSelect v-if="inGroup && !editing.group" v-model="share" :hint="tab === 'authors' ? '這位作者的書，以後加的也算，翻譯和插畫也算，推薦人不算。單獨設定過的書照書的設定，系列或出版社設成不開放的書不會開放。' : '這家出版社的書，以後加的也算。單獨設定過的書照書的設定，系列或作者設成不開放的書不會開放。'" />
+      </GroupEditor>
     </template>
   </main>
 </template>

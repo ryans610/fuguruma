@@ -6,7 +6,14 @@ export interface Credit { name: string; role: string }
 export interface BookInfo { title: string; authors: Credit[]; publisher: string; pubDate: string; coverUrl: string | null; source: string; series: SeriesHint[] }
 /** 可能的系列，集數不一定有 */
 export interface SeriesHint { name: string; no: number | null }
-export interface Lookup { isbn: string; owned: { id: string; title: string } | null; ownedKinds: Kind[]; info: BookInfo | null }
+/** default 是沒有另外設定 */
+export type Share = 'open' | 'closed' | 'default'
+export const toShare = (v: boolean | number | null | undefined): Share => (v === null || v === undefined ? 'default' : v ? 'open' : 'closed')
+/** Groups 是和我共同的群組 */
+export interface Peer extends Named { groups: string[] }
+export interface Sharing { shared: boolean; peers: Peer[] }
+/** peers 是也有這本而且開放的群組成員 */
+export interface Lookup { isbn: string; owned: { id: string; title: string } | null; ownedKinds: Kind[]; peers?: string[]; info: BookInfo | null }
 export type Status = 'unread' | 'reading' | 'finished'
 export const statusLabel: Record<Status, string> = { unread: '尚未閱讀', reading: '閱讀中', finished: '已閱讀' }
 export interface Edition {
@@ -16,6 +23,8 @@ export interface Edition {
 export interface WorkRow {
   workId: string; status: Status; finishedOn: string | null; title: string; authors: string | null; series: string | null; seriesNo: number | null
   coverUrl: string | null; kinds: string | null; tags: string[]; editions: Edition[]
+  /** 群組成員的書才有 */
+  owner?: Named | null
 }
 /** note 是這一本自己的說明；EditionDetail.note 是同一個 ISBN 共用的 */
 export interface CopyDetail { id?: string; kind: Kind; platform: string; location: string; note: string }
@@ -26,7 +35,12 @@ export interface EditionDetail extends Omit<Edition, 'copies'> {
   series: string[]
   authors: (Credit & { canonical: string | null })[]
 }
-export interface WorkDetail { workId: string; status: Status; finishedOn: string | null; tags: string[]; editions: EditionDetail[] }
+export interface WorkDetail { workId: string; status: Status; finishedOn: string | null; tags: string[]; aliases: string[]; editions: EditionDetail[]
+  /** 自己的書才有。source 是哪一層決定的：這本書；系列、作者或出版社；使用者預設 */
+  share?: { setting: boolean | null; shared: boolean; source: 'book' | 'rule' | 'default' }
+  /** 群組成員的書才有，只能看 */
+  owner?: Named
+}
 export interface BookEdit {
   title: string; isbn: string; authors: Credit[]; publisher: string; series: string; seriesNo: number | null; pubDate: string; note: string; copies: CopyDetail[]
 }
@@ -40,14 +54,14 @@ export interface ImportItem { externalId: string; title: string; type: string; s
 export interface ImportResult { added: number; attached: number; updated: number; unchanged: number }
 export interface BookInput {
   isbn: string; title: string; authors: Credit[]; publisher: string; series: string; seriesNo: number | null
-  pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status; tags: string[]; copyNote: string
+  pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status; tags: string[]; copyNote: string; share: Share
 }
 export interface Named { id: string; name: string }
 /** count 包含底下各層。aliases 是合併進來的舊名稱和自己輸入的別名 */
-export interface SeriesRow extends Named { parentId: string | null; isMain: boolean; count: number; aliases: string[] }
+export interface SeriesRow extends Named { parentId: string | null; isMain: boolean; count: number; aliases: string[]; shared?: boolean | null }
 /** inBooks 是 false：自己輸入的別名，書上沒有 */
-export interface AuthorNameRow extends Named { personId: string | null; isOverride: boolean; inBooks: boolean }
-export interface PublisherNameRow extends Named { publisherId: string | null; isOverride: boolean; inBooks: boolean }
+export interface AuthorNameRow extends Named { personId: string | null; isOverride: boolean; inBooks: boolean; shared?: number | null }
+export interface PublisherNameRow extends Named { publisherId: string | null; isOverride: boolean; inBooks: boolean; shared?: number | null }
 export interface PublisherRow extends Named { groupId: string | null }
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message) } }
@@ -58,8 +72,8 @@ async function send<T>(method: string, path: string, body?: unknown): Promise<T>
   let res: Response
   try {
     res = await fetch('/api' + path, {
-      method, headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      method, headers: body === undefined ? undefined : { 'content-type': body instanceof Blob ? body.type : 'application/json' },
+      body: body === undefined ? undefined : body instanceof Blob ? body : JSON.stringify(body),
     })
   } catch {
     throw new ApiError(0, '連不上伺服器，請檢查網路後再試一次')
@@ -97,6 +111,16 @@ export const api = {
   deleteBook: (id: string) => call<void>('DELETE', `/books/${id}`),
   setStatus: (workId: string, status: Status, finishedOn?: string) => call<void>('PUT', `/works/${workId}/status`, { status, finishedOn }),
   setTags: (workId: string, tags: string[]) => call<void>('PUT', `/works/${workId}/tags`, { tags }),
+  setAliases: (workId: string, aliases: string[]) => call<void>('PUT', `/works/${workId}/aliases`, { aliases }),
+  /** 別名和書名交換 */
+  swapTitle: (workId: string, alias: string) => call<void>('POST', `/works/${workId}/title`, { alias }),
+  uploadCover: (bookId: string, image: Blob) => call<{ coverUrl: string }>('PUT', `/books/${bookId}/cover`, image),
+  removeCover: (bookId: string) => call<void>('DELETE', `/books/${bookId}/cover`),
+  sharing: () => call<Sharing>('GET', '/sharing'),
+  setShareDefault: (share: Share) => call<void>('PUT', '/sharing', { share }),
+  setShare: (workId: string, share: Share) => call<void>('PUT', `/works/${workId}/share`, { share }),
+  shareAuthors: (nameIds: string[], share: Share) => call<void>('PUT', '/authors/share', { nameIds, share }),
+  sharePublishers: (nameIds: string[], share: Share) => call<void>('PUT', '/publishers/share', { nameIds, share }),
   tags: () => call<TagRow[]>('GET', '/tags'),
   renameTag: (name: string, newName: string | null) => call<void>('POST', '/tags/rename', { name, newName }),
   linkWorks: (workIds: string[]) => call<void>('POST', '/works/link', { workIds }),
@@ -106,7 +130,7 @@ export const api = {
   series: () => call<SeriesRow[]>('GET', '/series'),
   groupSeries: (ids: string[], mainName: string | null) => call<void>('POST', '/series/group', { ids, mainName }),
   mergeSeries: (ids: string[], name: string) => call<void>('POST', '/series/merge', { ids, name }),
-  editSeries: (id: string, e: Omit<Edit, 'aliases'> & { parentId: string | null; addAliases: string[]; removeAliases: string[] }) => call<void>('PUT', `/series/${id}`, e),
+  editSeries: (id: string, e: Omit<Edit, 'aliases'> & { parentId: string | null; addAliases: string[]; removeAliases: string[]; share: Share }) => call<void>('PUT', `/series/${id}`, e),
   deleteSeries: (id: string) => call<void>('DELETE', `/series/${id}`),
   authors: () => call<{ names: AuthorNameRow[]; targets: Named[] }>('GET', '/authors'),
   linkAuthors: (nameIds: string[], targetId: string | null, newName: string | null, aliases: string[] = []) => call<void>('POST', '/authors/link', { nameIds, targetId, newName, aliases }),
@@ -120,4 +144,6 @@ export const api = {
 
 export const platforms = ['Readmoo 讀墨', 'Kobo', 'Kindle', 'Google Play 圖書', '博客來', '檔案']
 export const groupLabel = (name: string) => (name.endsWith('集團') ? name : `${name}集團`)
+/** 自己上傳的封面，不是來源網站的 */
+export const isUploaded = (url: string | null | undefined) => !!url?.startsWith('/api/covers/')
 export const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))

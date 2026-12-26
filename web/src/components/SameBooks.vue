@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { api, messageOf, type Suggestion } from '../api'
+import DockHint from './DockHint.vue'
 
 const list = ref<Suggestion[] | null>(null)
 const error = ref('')
@@ -26,4 +27,5 @@ async function link(s: Suggestion) {
       <button :disabled="busy" @click="link(s)">是同一本</button>
     </li>
   </ul>
+  <DockHint><p>確定是同一本書，再按「是同一本」。</p></DockHint>
 </template>

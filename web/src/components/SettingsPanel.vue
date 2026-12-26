@@ -1,16 +1,25 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { api, messageOf } from '../api'
 import AppLogo from './AppLogo.vue'
 import InstallGuide from './InstallGuide.vue'
 import LibrarySeal from './LibrarySeal.vue'
 import Wordmark from './Wordmark.vue'
+import { inGroup, loadSharing, sharing } from '../sharing'
 import { scheme, schemes, setScheme, setTheme, theme, themes } from '../theme'
 
 const emit = defineEmits<{ leave: [] }>()
 const error = ref('')
 async function logout() {
   try { await api.logout(); location.assign('/') } catch (e) { error.value = messageOf(e) }
+}
+const groups = computed(() => [...new Set(sharing.value.peers.flatMap((p) => p.groups))].sort().map((name) => ({ name, people: sharing.value.peers.filter((p) => p.groups.includes(name)).map((p) => p.name) })))
+onMounted(() => loadSharing().catch(() => {}))
+async function setDefault(shared: boolean) {
+  const before = sharing.value.shared
+  sharing.value.shared = shared
+  error.value = ''
+  try { await api.setShareDefault(shared ? 'open' : 'closed') } catch (e) { sharing.value.shared = before; error.value = messageOf(e) }
 }
 </script>
 
@@ -33,6 +42,21 @@ async function logout() {
   <section class="install">
     <h2>安裝到主畫面</h2>
     <InstallGuide />
+  </section>
+  <section class="share">
+    <h2>群組</h2>
+    <template v-if="inGroup">
+      <ul class="plain">
+        <li v-for="g in groups" :key="g.name"><strong>{{ g.name }}</strong><span class="sub">{{ g.people.join('、') }}</span></li>
+      </ul>
+      <p>我的藏書預設</p>
+      <div class="segment" role="radiogroup" aria-label="我的藏書預設">
+        <label><input type="radio" name="share-default" :checked="!sharing.shared" @change="setDefault(false)" />不開放</label>
+        <label><input type="radio" name="share-default" :checked="sharing.shared" @change="setDefault(true)" />開放</label>
+      </div>
+      <p class="hint">開放的書，上面每個群組的人都看得到，包含閱讀狀態、標籤、說明、備註和放在哪裡，但不能修改。單獨一本可以在詳細資料設定，整個系列、作者或出版社在「整理」設定。</p>
+    </template>
+    <p v-else class="hint">你還沒有加入群組，所以沒有人看得到你的藏書。群組由管理者設定。</p>
   </section>
   <section>
     <h2>資料</h2>

@@ -73,7 +73,7 @@ Complex logic (search, import, edition linking) lives in Postgres functions. Imp
 - **A new version is announced, not applied silently.** The service worker updates in the background, but an open page keeps running the old code. `update.ts` checks for updates whenever the app returns to the foreground and shows a 有新版本 button. It does not reload by itself, because that would discard a half-filled form.
 - Pinia was planned, but there turned out to be very little shared state, so it was not added.
 
-### Layout: three window widths
+### Layout: three window widths, plus 2K
 
 The layout follows the window width, not the device, so iPad split view and small desktop windows also work. The limits are in both `layout.ts` and `style.css` and must match.
 
@@ -83,6 +83,8 @@ The layout follows the window width, not the device, so iPad split view and smal
 | 700 to 1099px (iPad portrait) | Icons on the left | Panel sliding in from the right | Panel from the left | Nested folds |
 | 1100px and up (iPad landscape, desktop) | Icons on the left, one line each from 1400px | Fixed right column, the list stays usable | Panel from the left | Tree, books and details side by side |
 
+From 2000px (a 2K screen at up to 125% scaling) the design is the same as 1100px and up, but lists use the full width and put several entries in each row. This is only CSS, so `layout.ts` does not know about it.
+
 - 整理 uses the same right column for the picked names and for editing a group. Adding and importing are two columns from 1100px.
 - `FullPage` is one `<dialog>` for all three. Changing the width only changes how it is shown, so rotating an iPad does not lose a half-edited book.
 - Leaving unsaved edits asks first (`unsaved.ts`). Each form registers whether it has changes, and route guards and the lists beside the form call `mayLeave`.
@@ -91,7 +93,7 @@ The layout follows the window width, not the device, so iPad split view and smal
 - Shortcuts: `/` search, arrow keys change the open book, `Esc` closes the right column.
 - Settings is a panel so that the library stays visible while changing the theme.
 - Every API call goes through `track` (`loading.ts`), which shows one bar at the top of the screen. Calls that finish within 0.15 seconds show nothing.
-- On phones the library loads the next 50 books when scrolled near the end. A failed load stops there and leaves the button for retrying. Wider layouts keep the button.
+- The library loads the next 50 books when scrolled near the end, at every width. A failed load stops there and leaves the button for retrying.
 - On phones the library's search, status and filters scroll away with the page and float at the top after scrolling back 48px (`floating.ts`). They are the same elements made sticky, not a copy. The filters open over the list instead of pushing it down, so opening them while floating does not move the list. The list or cover button is in this row on phones.
 - Buttons keep their touch size at every width, because an iPad in landscape gets the widest layout.
 - Rejected: a top navigation bar (uses up height), filters in a left column (too cramped next to the details column), and a centered details window (covers the list).
@@ -197,6 +199,13 @@ book ─ book_author ─ author_name ─ person
 - **Groups belong to the publisher, not to the printed name.** Putting an unmapped name in a group first creates a publisher with the same name.
 - **Aliases have one shared default, which each user can override.** Only administrators can change the default. Otherwise one person's mistake would affect everyone.
 - **Two layers: RLS and EF query filters.** If one is missed somewhere, the other still protects the data.
+- **Groups see open books, read-only.** Groups and members are set in the database, like the allowlist, and one person can be in several. An open book is visible to every group its owner is in, with everything on it: status, tags, copy notes, location and notes. The settings screen says so next to the switch.
+- **Whether a book is open: the book's own setting, then series, author or publisher, then the user's default.** The default starts as not open. Series, author and publisher settings are rules, so they also cover books added later. A series without a setting takes the one above it, an author setting covers every name of the same person, in any role except 推薦人, and a publisher setting covers every name of the same publisher but not its group. If they disagree, not open wins, because opening a book by mistake is worse than hiding one. Linking works or merging series follows the same idea.
+- **RLS still returns only the user's own rows.** Other people's books are read through separate `security definer` functions (`search_shared_books`, `shared_work_detail`) that check group and sharing themselves. Rejected: extending the RLS policies to open books. Every existing query, count and edit relies on seeing only its own rows, so a missed filter would mix up libraries.
+- **Searching includes the group's books, browsing does not.** Own books always come first and others' are marked with the owner's name. Series and tags in the filters stay personal, so a series filter never returns someone else's books.
+- **Title aliases belong to the work, like tags**, so all editions share them and linking keeps both sets. An alias can swap places with the title. That changes the title shown in the list and any edition with exactly the same title, and the old title becomes an alias.
+- **Uploaded covers are stored in Postgres** (`book_cover`), not in object storage. The browser shrinks them to at most 900px JPEG first, usually well under 150 KB, which also removes the location and camera data in photos. A thousand covers take roughly 100 MB of the 1 GB in Neon's free plan (checked 2026-12-26), and they need no new service, key or backup. Reconsider when that becomes tight. The API accepts JPEG, PNG and WebP up to 1 MB by looking at the first bytes, and never SVG, which can contain scripts.
+- **An uploaded cover is as private as its book.** The image is served by the API with the same group check, and removing it brings back the cover from the original source.
 - **Series form a tree** through `series.parent_id`. A book still belongs to one series. Filtering or searching a series includes everything below it. The API prevents cycles, and the recursive queries also stop if one exists. **A main series is its own row** (`series.is_main`) that only groups and holds no books. Its name is just a name: choosing the name of a series that is being grouped does the same as typing any other name, and both can be renamed, moved or merged separately. The unique key is therefore owner, name and `is_main`. Before `006`, the chosen series itself became the main series, so renaming one renamed both and it could not be moved out. A series with books that gets something put under it gets a main series with the same name, and a main series with nothing under it is deleted. A book whose series name matches only a main series goes into a new series of that name under it (`series_for`).
 - **Merging series is a real merge, unlike author and publisher aliases.** A series name is the user's own data, not something printed on the book. Main series merge with main series and ordinary series with ordinary series. The old names are kept in `series_alias`, so a later import or a new book with an old name goes to the merged series. Splitting it again means moving the books by hand.
 - **Tags belong to the work**, like reading status, so all editions share them. There is no tag table: a tag exists only while a book uses it.

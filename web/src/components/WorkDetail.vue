@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import { api, ApiError, groupLabel, messageOf, statusLabel, type EditionDetail, type Status, type WorkDetail } from '../api'
+import { api, ApiError, groupLabel, isUploaded, messageOf, statusLabel, toShare, type EditionDetail, type Share, type Status, type WorkDetail } from '../api'
+import { inGroup } from '../sharing'
 import { mayLeave } from '../unsaved'
+import AliasEditor from './AliasEditor.vue'
 import BookEdit from './BookEdit.vue'
+import CoverInput from './CoverInput.vue'
 import FullPage from './FullPage.vue'
+import ShareSelect from './ShareSelect.vue'
 import TagEditor from './TagEditor.vue'
 
 const props = defineProps<{ id: string }>()
@@ -23,10 +27,17 @@ onMounted(load)
 onBeforeRouteUpdate((to, from) => to.query.book === from.query.book || mayLeave())
 onBeforeRouteLeave(() => mayLeave())   // 每次都要是新的函式：路由用函式本身登記，共用的話前一個元件卸載時會一起移除
 
-const cover = computed(() => work.value?.editions.find((e) => e.coverUrl)?.coverUrl)
+const cover = computed(() => { const all = work.value?.editions.map((e) => e.coverUrl) ?? []; return all.find(isUploaded) ?? all.find((c) => c) })
 const roleLabel = (role: string) => (role === '著' ? '作者' : role === '譯' ? '譯者' : role)
 const credits = (e: EditionDetail) => [...new Set(e.authors.map((a) => a.role))].map((role) => ({ role, people: e.authors.filter((a) => a.role === role) }))
 const kind = (k: string) => (k === 'ebook' ? '電子書' : '紙本')
+
+const shareHint = computed(() => {
+  const s = work.value?.share
+  if (!s) return ''
+  const now = `目前${s.shared ? '開放' : '不開放'}`
+  return s.source === 'book' ? '這本書自己的設定，優先於系列、作者、出版社和你的預設。' : s.source === 'rule' ? `${now}，照系列、作者或出版社的設定。` : `${now}，照你的預設。`
+})
 
 async function setStatus(s: Status, finishedOn?: string) {
   const w = work.value!, before = w.status
@@ -50,11 +61,23 @@ function remove(e: EditionDetail) {
     <p v-if="!work && !error" class="empty loading">載入中…</p>
     <template v-if="work">
       <img v-if="cover" class="cover" :src="cover" alt="" />
+      <p v-if="work.owner" class="notice">{{ work.owner.name }}的書，只能看。</p>
+      <template v-if="work.owner">
+        <dl>
+          <dt>閱讀狀態</dt><dd>{{ statusLabel[work.status] }}<template v-if="work.finishedOn">（{{ work.finishedOn }}）</template></dd>
+          <template v-if="work.aliases.length"><dt>書名的別名</dt><dd><span v-for="a in work.aliases" :key="a">{{ a }}</span></dd></template>
+          <template v-if="work.tags.length"><dt>標籤</dt><dd><button v-for="t in work.tags" :key="t" class="link" @click="emit('search', t)">{{ t }}</button></dd></template>
+        </dl>
+      </template>
+      <template v-else>
       <div class="segment three" role="radiogroup" aria-label="閱讀狀態">
         <label v-for="(label, s) in statusLabel" :key="s"><input type="radio" name="detail-status" :checked="work.status === s" @change="setStatus(s)" />{{ label }}</label>
       </div>
       <label v-if="work.status === 'finished' && work.finishedOn" class="done">讀完的日期<input type="date" :value="work.finishedOn" required @change="($event.target as HTMLInputElement).value && setStatus('finished', ($event.target as HTMLInputElement).value)" /></label>
       <TagEditor :tags="work.tags" :busy="busy" searchable @change="(tags) => act(() => api.setTags(id, tags))" @search="emit('search', $event)" />
+      <AliasEditor :aliases="work.aliases" :busy="busy" @change="(aliases) => act(() => api.setAliases(id, aliases))" @swap="(alias) => act(() => api.swapTitle(id, alias))" />
+      <ShareSelect v-if="inGroup && work.share" :model-value="toShare(work.share.setting)" :hint="shareHint" :disabled="busy" @update:model-value="(s: Share) => act(() => api.setShare(id, s))" />
+      </template>
       <section v-for="e in work.editions" :key="e.id" class="card">
         <BookEdit v-if="editing === e.id" :edition="e" @cancel="editing = ''" @saved="editing = ''; act(async () => {})" />
         <template v-else>
@@ -90,14 +113,16 @@ function remove(e: EditionDetail) {
           <dd><span v-for="(c, i) in e.copies" :key="i">{{ [kind(c.kind), c.platform || c.location, c.note].filter(Boolean).join('・') }}</span></dd>
           <template v-if="e.note"><dt>備註</dt><dd>{{ e.note }}</dd></template>
         </dl>
-        <div class="row wrap">
+        <div v-if="!work.owner" class="row wrap">
           <button @click="editing = e.id">編輯</button>
+          <CoverInput :label="e.coverUrl ? '換封面' : '上傳封面'" :disabled="busy" @pick="(image) => act(async () => { await api.uploadCover(e.id, image) })" @error="error = $event" />
+          <button v-if="isUploaded(e.coverUrl)" :disabled="busy" @click="act(() => api.removeCover(e.id))">移除上傳的封面</button>
           <button v-if="work.editions.length > 1" :disabled="busy" @click="act(() => api.splitBook(e.id))">拆開</button>
           <button class="danger" :disabled="busy" @click="remove(e)">{{ work.editions.length > 1 ? '刪除這個版本' : '刪除' }}</button>
         </div>
         </template>
       </section>
-      <button v-if="!editing" @click="emit('link', { workId: work.workId, title: work.editions[0]!.title })">和另一個版本連在一起</button>
+      <button v-if="!editing && !work.owner" @click="emit('link', { workId: work.workId, title: work.editions[0]!.title })">和另一個版本連在一起</button>
     </template>
   </FullPage>
 </template>

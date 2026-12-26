@@ -13,6 +13,7 @@ import WorkShelf from '../components/WorkShelf.vue'
 import { useFloating } from '../floating'
 import { covers, desk, setCovers, size } from '../layout'
 import { labels } from '../seriesTree'
+import { inGroup, sharing } from '../sharing'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,10 +22,12 @@ const seriesQ = ref('')
 const revision = ref(0)
 const text = (v: unknown) => (typeof v === 'string' ? v : '')
 
-const f = reactive({ q: text(route.query.q), status: '', person: '', publisher: '', group: '', series: '', tag: '', kind: '' })
+const f = reactive({ q: text(route.query.q), status: '', person: '', publisher: '', group: '', series: '', tag: '', kind: '', owner: '' })
 const options = reactive({ person: [] as Named[], publisher: [] as Named[], group: [] as Named[], series: [] as SeriesRow[], tag: [] as Named[] })
 const optionsLoaded = ref(false)
 const works = ref<WorkRow[]>([])
+/** 誰的書。沒有選時平常只列自己的，搜尋時也找群組的 */
+const owner = computed(() => (!inGroup.value || f.owner === 'mine' ? '' : f.owner || (f.q.trim() ? 'all' : '')))
 const total = ref(0)
 const busy = ref(true)
 const error = ref('')
@@ -42,7 +45,7 @@ async function load(more = false, keep = false) {
     const all: WorkRow[] = more ? [...works.value] : []
     const goal = all.length + want
     for (;;) {   // API 一次最多給 200 本
-      const r = await api.books({ ...f, offset: all.length, limit: Math.min(200, goal - all.length) })
+      const r = await api.books({ ...f, owner: owner.value, offset: all.length, limit: Math.min(200, goal - all.length) })
       if (mine !== run) return   // 使用者又改了條件，丟掉舊結果
       all.push(...r.items)
       total.value = r.items.length ? r.total : all.length
@@ -56,6 +59,7 @@ async function loadOptions() {
   Object.assign(options, { person: a.targets, publisher: p.targets, group: p.groups, series: s.filter((x) => x.count), tag: t.map((x) => ({ id: x.name, name: x.name })) })
   optionsLoaded.value = true
 }
+watch(inGroup, () => { if (owner.value) load() })   // 帶著搜尋文字打開時，第一次搜尋可能比群組早
 let timer = 0
 let synced = f.q   // 已經寫進網址的搜尋文字
 watch(f, () => {
@@ -80,14 +84,17 @@ async function toggleLook() {
   scroll(first.getBoundingClientRect().top - edge)
 }
 
-// 手機捲到最下面就接著載入。每次載入完重新觀察，清單還不夠長時才會再載入。失敗時停下來，留著按鈕重試
+// 捲到最下面就接著載入。每次載入完重新觀察，清單還不夠長時才會再載入。失敗時停下來，留著按鈕重試
 const moreButton = ref<HTMLElement>()
-const bottom = new IntersectionObserver((seen) => { if (seen.at(-1)!.isIntersecting && !busy.value) load(true) }, { rootMargin: '0px 0px 400px' })
+let bottom: IntersectionObserver | undefined
 watch([moreButton, busy, size], () => {
-  bottom.disconnect()
-  if (moreButton.value && !busy.value && !error.value && size.value === 'narrow') bottom.observe(moreButton.value)
+  bottom?.disconnect()
+  if (!moreButton.value || busy.value || error.value) return
+  // 最寬時是清單自己捲動，要指定它才能提早載入
+  bottom = new IntersectionObserver((seen) => { if (seen.at(-1)!.isIntersecting && !busy.value) load(true) }, { root: size.value === 'wide' ? document.querySelector('.library') : null, rootMargin: '0px 0px 400px' })
+  bottom.observe(moreButton.value)
 }, { flush: 'post' })
-onBeforeUnmount(() => bottom.disconnect())
+onBeforeUnmount(() => bottom?.disconnect())
 // 上一頁、下一頁或點「藏書」時，搜尋文字跟著網址走
 watch(() => text(route.query.q), (q) => { if (q !== synced) f.q = synced = q })
 watch(bySeries, () => { error.value = '' })
@@ -98,8 +105,8 @@ const seriesShown = computed(() => { const q = seriesQ.value.trim().toLowerCase(
 const seriesLabel = computed(() => labels(options.series))
 
 const filterLabels = { person: '作者', publisher: '出版社', group: '集團', series: '系列', tag: '標籤' } as const
-const active = () => [f.person, f.publisher, f.group, f.series, f.tag, f.kind].filter(Boolean).length
-const clear = () => Object.assign(f, { person: '', publisher: '', group: '', series: '', tag: '', kind: '' })
+const active = () => [f.person, f.publisher, f.group, f.series, f.tag, f.kind, f.owner].filter(Boolean).length
+const clear = () => Object.assign(f, { person: '', publisher: '', group: '', series: '', tag: '', kind: '', owner: '' })
 function changed() { revision.value++; load(false, true); loadOptions().catch(() => {}) }
 
 // 詳細資料蓋在藏書上面，返回時清單還在原來的位置
@@ -109,7 +116,7 @@ function closeDetail() {
   if (size.value !== 'wide' && router.options.history.state.back) router.back()
   else router.replace({ query: { ...route.query, book: undefined } })
 }
-/** 方向鍵換書。清單只有上下，封面牆還有左右，上下跳一整列 */
+/** 方向鍵換書。一列有好幾本時（封面牆、2K 的清單）左右換一本，上下跳一整列 */
 function arrows(e: KeyboardEvent) {
   const at = e.target as Element
   if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) || size.value !== 'wide' || linking.value || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
@@ -118,9 +125,10 @@ function arrows(e: KeyboardEvent) {
   const now = books.findIndex((b) => b.getAttribute('aria-current') === 'true' || b === at)
   if (now < 0) return   // 沒有選書時，方向鍵照常捲動
   const across = e.key === 'ArrowLeft' || e.key === 'ArrowRight'
-  if (across && !covers.value) return
+  const list = getComputedStyle(books[now]!.closest('ul')!), columns = list.display === 'grid' ? list.gridTemplateColumns.split(' ').length : 1
+  if (across && columns === 1) return
   e.preventDefault()
-  const step = across || !covers.value ? 1 : getComputedStyle(books[now]!.closest('ul')!).gridTemplateColumns.split(' ').length
+  const step = across ? 1 : columns
   const next = books[now + (e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -step : step)]
   if (!next) return
   next.focus()
@@ -130,7 +138,9 @@ onMounted(() => addEventListener('keydown', arrows))
 onBeforeUnmount(() => removeEventListener('keydown', arrows))
 function link(w: { workId: string; title: string }) { linking.value = w; closeDetail() }
 function search(q: string) {
+  const who = f.owner   // 看某個成員的書時，繼續找同一個人的
   clear()
+  f.owner = who
   f.status = ''
   f.q = synced = q
   router.push({ path: '/', query: { q, book: size.value === 'wide' ? detail.value : undefined } })
@@ -165,7 +175,10 @@ function search(q: string) {
         <div class="tabs" role="radiogroup" aria-label="閱讀狀態">
           <label v-for="[v, label] in [['', '全部'], ...Object.entries(statusLabel)]" :key="v"><input v-model="f.status" type="radio" class="sr" :value="v" />{{ label }}</label>
         </div>
-        <section v-if="showFilters || size === 'wide'" class="filters">
+        <section v-if="showFilters || size === 'wide'" class="filters" :class="{ group: inGroup }">
+          <label v-if="inGroup">誰的書
+            <select v-model="f.owner"><option value="">我的（搜尋時加上群組）</option><option value="mine">只有我的</option><option value="all">我的和群組的</option><option v-for="p in sharing.peers" :key="p.id" :value="p.id">{{ p.name }}</option></select>
+          </label>
           <label v-for="(label, key) in filterLabels" :key="key">{{ label }}
             <select v-model="f[key]"><option value="">全部</option><option v-for="o in options[key]" :key="o.id" :value="o.id">{{ key === 'series' ? seriesLabel(o as SeriesRow) : o.name }}</option></select>
           </label>

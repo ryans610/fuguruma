@@ -31,7 +31,8 @@ const blank = () => (current.value = { isbn: '', owned: null, ownedKinds: [], in
 async function link(s: Suggestion) {
   try { await api.linkWorks([s.workA, s.workB]); similar.value = [] } catch (e) { error.value = messageOf(e) }
 }
-function saved(title: string, _work: string, found: Suggestion[]) {
+function saved(title: string, _work: string, found: Suggestion[], warning: string) {
+  error.value = warning
   added.value.unshift(title)
   similar.value = found
   current.value = null
@@ -67,7 +68,7 @@ function saved(title: string, _work: string, found: Suggestion[]) {
     </div>
     <div>
       <BookForm v-if="current" :key="current.isbn" :isbn="current.isbn" :info="current.info" :owned-kinds="current.ownedKinds"
-        :owned-title="current.owned?.title" @saved="saved" @cancel="current = null" />
+        :owned-title="current.owned?.title" :peers="current.peers" @saved="saved" @cancel="current = null" />
       <p v-else-if="size === 'wide'" class="empty">查到的書會出現在這裡，確認後加入藏書。</p>
     </div>
   </main>

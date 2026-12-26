@@ -15,12 +15,15 @@ Last updated: 2026-12-26. Update this file whenever something is finished or ver
 | Upgrading a database with existing data to 003 | Real Postgres 16, with an owner that is not a superuser |
 | Upgrading existing nested series to 006 | Real Postgres 16, 17 and 18, two users and four levels: every book stays in its series and none ends up in a main series |
 | Upgrading a database with an existing book to 007 | Real Postgres 16, 17 and 18: the copy gets an empty note, `fuguruma_app` can write and search it |
-| Running the previous API version on a newer database | Its own integration tests with 004, then 005, then 007 added. So all three can be applied before deploying |
+| Running the previous API version on a newer database | Its own integration tests with 004, then 005, 007 and 008 added. So all of them can be applied before deploying |
+| Groups and sharing: several groups per person, order of the settings, no access outside the group, no writes to others' books, paging own and shared books together, title aliases, uploaded covers | `db/tests/` on Postgres 16, 17 and 18, also with an owner that is not a superuser, and `tests/Fuguruma.Api.Tests`. Searching 4,000 open books of others takes about 70 ms on the development machine |
+| Upgrading a database with existing books to 008 | Real Postgres 18: books, copies, works and series unchanged, nothing open |
+| Waiting screen while the API is older than the site | Seen by the owner during the deployment on 2026-12-26 |
 | NCL import tool | Unit tests with handmade CSV files, plus the real run below |
-| Frontend: scanning, adding, nested series view, book details and editing, tags, status, editions, aliases, publisher groups and series groups with editing, merging series, import, themes, light and dark setting, 320px layout, tablet and desktop layouts from 700 to 1920px, cover grid, keyboard shortcuts, loading indicators, loading more on scroll, floating search and filters on phones, typed aliases, install guide, waiting screen while the API is older | `web/tests/smoke.py`, **with a simulated camera and fake API**. The tablet and desktop part was also run in Playwright's WebKit |
+| Frontend: scanning, adding, nested series view, book details and editing, tags, status, editions, aliases, publisher groups and series groups with editing, merging series, import, themes, light and dark setting, 320px layout, tablet and desktop layouts from 700 to 2560px, cover grid, keyboard shortcuts, loading indicators, loading more on scroll, floating search and filters on phones, typed aliases, install guide, waiting screen while the API is older | `web/tests/smoke.py`, **with a simulated camera and fake API**. The tablet and desktop part was also run in Playwright's WebKit |
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
 | Backup: export, encrypt, decrypt, restore | A production backup downloaded from Google Drive was decrypted and restored to an empty Postgres 18 on 2026-12-26. Row counts of all 17 tables matched production, and as `fuguruma_app` only the owner sees the books |
-| Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. 004, 005 and 006 applied on 2026-12-24 with no book, copy or series assignment changed. 007 applied on 2026-12-26, all copies unchanged with an empty note. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist and self-promotion to administrator are all blocked |
+| Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. 004, 005 and 006 applied on 2026-12-24 with no book, copy or series assignment changed. 007 applied on 2026-12-26, all copies unchanged with an empty note. 008 applied on 2026-12-26, every existing table unchanged and nothing open to a group. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist, self-promotion to administrator, reading or joining groups and calling `work_sharing()` directly are all blocked |
 | Production site: Cloudflare Worker, Azure Container Apps, Neon | Set up by hand on 2026-12-24. The API answers through the Worker, signed-out requests get 401, and the administrator signed in with a real Google account. Container Apps pulled the public GHCR image without signing in. The owner also imported a real Readmoo library there. The owner looked up two books there on 2026-12-26: Google Books answered, one book was not found and one had no publisher, which led to the lookup changes in `WebSources.cs` |
 | `deploy.yml` | Full run on GitHub, 2026-12-24: tests, images, Azure sign-in through OIDC, and the new revision starts |
 | `/api` proxy in `web/worker.ts` | Run locally with `wrangler dev` in front of the real API: JSON, POST, the sign-in redirect, the callback as a page navigation, and the home page for other paths |
@@ -31,7 +34,8 @@ Last updated: 2026-12-26. Update this file whenever something is finished or ver
 ## Never verified
 
 - [ ] The backup schedule, and whether the Google Drive authorization lasts beyond 7 days (it expires if the consent screen is still in "Testing")
-- [ ] The waiting screen during a real deployment (`<meta name="api-version">` must be filled in by the Cloudflare build)
+- [ ] Taking a cover photo on a real iPhone, and the 2K layout on a real screen
+- [ ] Groups with two real accounts. Only one person uses the production site so far, so sharing is covered by tests only
 - [ ] The install steps in settings on a real iPhone and Android phone. The drawings follow published descriptions
 - [ ] An NCL update without code changes reaching the running container (image tags now differ on every deployment)
 - [ ] Whether `keepalive` keeps schedules enabled beyond 60 days (not covered by GitHub's docs, only known after 60 days without commits)
@@ -82,11 +86,10 @@ Still open: check Readmoo's terms of service for restrictions.
 ## Features not built yet
 
 - Tagging or editing several books at once
-- Changing a book's cover
 - CSV import and export
 - Covers in the library list (`cover_url` is stored; the list shows a colored spine instead)
 - NBINet live lookup, Wikidata, NDL (see [data-sources.md](data-sources.md))
-- An interface for managing the allowlist of family and friends (SQL for now)
+- An interface for managing the allowlist and groups of family and friends (SQL for now)
 - Syncing the theme across devices
 - A line of Chinese on the sign-in page for people who do not read Japanese (optional)
 

@@ -6,7 +6,7 @@ namespace Fuguruma.Api.Endpoints;
 /// <summary>MainName 是空的：移出主系列。有給就只當名稱用，和勾選的系列同名也沒有關係。</summary>
 public sealed record SeriesGroupInput(Guid[] Ids, string? MainName);
 /// <summary>Add、Remove 是直接底下的系列。AddAliases 是自己輸入的別名。</summary>
-public sealed record SeriesInput(string? Name, Guid? ParentId, Guid[]? Add, Guid[]? Remove, string[]? RemoveAliases, string[]? AddAliases);
+public sealed record SeriesInput(string? Name, Guid? ParentId, Guid[]? Add, Guid[]? Remove, string[]? RemoveAliases, string[]? AddAliases, string? Share);
 public sealed record SeriesMergeInput(Guid[] Ids, string? Name);
 
 /// <summary>list_series 的一列。Count 包含底下各層，Own 只算直接屬於這個系列的。</summary>
@@ -27,7 +27,11 @@ public static class SeriesEndpoints
     public static void MapSeries(this RouteGroupBuilder api)
     {
         api.MapGet("/series", async (AppDb db, CancellationToken ct) =>
-            Results.Ok(await db.Database.SqlQuery<SeriesRow>($"select * from list_series()").ToListAsync(ct)));
+        {
+            var shared = await db.Series.Where(s => s.Shared != null).ToDictionaryAsync(s => s.Id, s => s.Shared, ct);
+            var rows = await db.Database.SqlQuery<SeriesRow>($"select * from list_series()").ToListAsync(ct);
+            return Results.Ok(rows.Select(s => new { s.Id, s.Name, s.ParentId, s.IsMain, s.Count, s.Own, s.Aliases, shared = shared.GetValueOrDefault(s.Id) }));
+        });
 
         api.MapPost("/series/group", async (SeriesGroupInput r, AppDb db, CancellationToken ct) =>
         {
@@ -69,6 +73,7 @@ public static class SeriesEndpoints
             if (r.Name?.Trim() is not { Length: > 0 } name) return Results.Problem("名稱不能空白", statusCode: 400);
             var all = await db.Series.ToDictionaryAsync(s => s.Id, ct);
             if (!all.TryGetValue(id, out var series)) return Results.NotFound();
+            if (!SharingEndpoints.TryShare(r.Share, out var share)) return SharingEndpoints.Invalid();
             if (r.ParentId is { } parent && !all.ContainsKey(parent)) return Results.Problem("找不到上層系列", statusCode: 400);
             if (r.ParentId == id) return Results.Problem("上層系列不能同時在底下", statusCode: 400);
             var typed = (r.AddAliases ?? []).Select(a => a.Trim()).Where(a => a != "" && a != name).Distinct().ToList();
@@ -87,6 +92,7 @@ public static class SeriesEndpoints
             foreach (var x in emptied) all.Remove(x);
 
             series.Name = name;
+            if (r.Share is not null) series.Shared = share;
             if (r.ParentId != series.ParentId) series.ParentId = r.ParentId is { } p ? (await MainAsync(db, all, all[p], ct)).Id : null;
             foreach (var s in (r.Remove ?? []).Where(all.ContainsKey).Select(x => all[x]).Where(s => s.ParentId == id)) s.ParentId = null;
             var add = (r.Add ?? []).Where(all.ContainsKey).Select(x => all[x]).ToList();

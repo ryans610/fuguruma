@@ -199,6 +199,104 @@ select pg_temp.eq('搜尋每一本的說明', pg_temp.n('handdook'), 1::bigint);
 select set_config('app.user_id', '00000000-0000-0000-0000-00000000000b', true);
 select pg_temp.eq('別人找不到我的說明', pg_temp.n('handdook'), 0::bigint);
 
+-- ── 書名的別名 ──
+select set_config('app.user_id', '00000000-0000-0000-0000-00000000000a', true);
+insert into work_alias values ('00000000-0000-0000-0000-00000000000a', pg_temp.w('第一集'), '星海的開端');
+select pg_temp.eq('用別名搜尋書名', pg_temp.n('星海的開端'), 1::bigint);
+select pg_temp.eq('詳細資料有別名', work_detail(pg_temp.w('第一集'))::jsonb -> 'aliases', '["星海的開端"]'::jsonb);
+select set_config('app.user_id', '00000000-0000-0000-0000-00000000000b', true);
+select pg_temp.eq('別人用不到我的別名', pg_temp.n('星海的開端'), 0::bigint);
+
+-- ── 群組開放 ──
+-- a 和 b 在同一群，b 和 c 在另一群，d 沒有群組
+reset role;
+insert into app_user (id, email, display_name) values ('00000000-0000-0000-0000-00000000000c', 'c@example.com', 'c@example.com'), ('00000000-0000-0000-0000-00000000000d', 'd@example.com', '丁');
+update app_user set display_name = '甲' where id = '00000000-0000-0000-0000-00000000000a';
+insert into user_group (id, name) values ('80000000-0000-0000-0000-000000000001', '一群'), ('80000000-0000-0000-0000-000000000002', '二群');
+insert into user_group_member values
+  ('80000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000a'), ('80000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000b'),
+  ('80000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-00000000000b'), ('80000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-00000000000c');
+create function pg_temp.sh(q text default '', p_owner uuid default null) returns bigint language sql as $$ select count(*) from search_shared_books(q, p_owner, null, null, null, null, null, null, 100, 0) $$;
+create function pg_temp.be(u text) returns void language sql as $$ select set_config('app.user_id', '00000000-0000-0000-0000-00000000000' || u, true) $$;
+grant execute on function pg_temp.sh(text, uuid), pg_temp.be(text) to fuguruma_app;
+set local role fuguruma_app;
+
+select pg_temp.be('b');
+select pg_temp.eq('預設不開放', pg_temp.sh(), 0::bigint);
+select pg_temp.eq('b 在兩個群組，兩邊的人都看得到名字', (select count(*) from group_peers()), 2::bigint);
+select pg_temp.eq('不能把信箱給別人看', (select "Name" from group_peers() where "Id" = '00000000-0000-0000-0000-00000000000c'), '群組成員'::text);
+select pg_temp.be('a');
+select set_share_default(true);
+select pg_temp.eq('只改到自己的預設', (select count(*) from app_user where share_default), 1::bigint);
+select pg_temp.eq('自己的書不算別人的', pg_temp.sh(), 0::bigint);
+select pg_temp.be('b');
+select pg_temp.eq('同群組看得到', pg_temp.sh('100%'), 1::bigint);
+select pg_temp.eq('標示是誰的', (select "OwnerName" from search_shared_books('100%', null, null, null, null, null, null, null, 9, 0)), '甲'::text);
+select pg_temp.eq('群組成員的書也能用別名和說明找', pg_temp.sh('星海的開端') + pg_temp.sh('handdook'), 2::bigint);
+select pg_temp.eq('自己的清單不會混進別人的書', pg_temp.n('100%'), 0::bigint);
+select pg_temp.eq('資料表仍然讀不到別人的書', (select count(*) from book where owner_id <> current_user_id()), 0::bigint);
+select pg_temp.be('c');
+select pg_temp.eq('不同群組看不到', pg_temp.sh(), 0::bigint);
+select pg_temp.eq('指定不同群組的人也看不到', pg_temp.sh('', '00000000-0000-0000-0000-00000000000a'), 0::bigint);
+select pg_temp.be('d');
+select pg_temp.eq('沒有群組看不到', pg_temp.sh(), 0::bigint);
+select set_config('app.user_id', '', true);
+select pg_temp.eq('沒登入看不到', pg_temp.sh(), 0::bigint);
+
+-- 書 → 系列或作者 → 使用者預設。系列和作者衝突時不開放優先
+select pg_temp.be('a');
+insert into author_name_override values ('00000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001') on conflict do nothing;
+create function pg_temp.src(t text) returns text language sql as $$ select m.source || case when m.shared then '開' else '關' end from my_sharing(pg_temp.w(t)) m $$;
+select pg_temp.eq('使用者預設', pg_temp.src('100% 純果汁'), 'default開'::text);
+insert into author_share values ('00000000-0000-0000-0000-00000000000a', '20000000-0000-0000-0000-000000000001', false);
+select pg_temp.eq('作者設在一個署名，同一人的另一個署名也算', pg_temp.src('第一集'), 'rule關'::text);
+update series set shared = true where id = (select series_id from book where title = '第一集');
+select pg_temp.eq('系列開放、作者不開放，以不開放為準', pg_temp.src('第一集'), 'rule關'::text);
+update work set shared = true where id = pg_temp.w('第一集');
+select pg_temp.eq('個別書籍優先', pg_temp.src('第一集'), 'book開'::text);
+select set_share_default(false);
+select pg_temp.be('b');
+select pg_temp.eq('只剩個別開放的書，和開放的系列底下那一層的書', (select array_agg("Title" order by "Title") from search_shared_books('', null, null, null, null, null, null, null, 9, 0)), array['外傳一', '第一集']);
+
+-- 封面：開放的看得到，沒開放的看不到
+select pg_temp.be('a');
+insert into book_cover select owner_id, id, 'image/png', '\x89504e47' from book where title in ('第一集', '第二集');
+create temp table shot as select title, id from book where title in ('第一集', '第二集');
+select pg_temp.be('b');
+select pg_temp.eq('群組看得到開放的封面', (select count(*) from cover_image((select id from shot where title = '第一集'))), 1::bigint);
+select pg_temp.eq('沒開放的封面看不到', (select count(*) from cover_image((select id from shot where title = '第二集'))), 0::bigint);
+select pg_temp.eq('封面資料表讀不到別人的', (select count(*) from book_cover), 0::bigint);
+select pg_temp.be('d');
+select pg_temp.eq('不同群組看不到封面', (select count(*) from cover_image((select id from shot where title = '第一集'))), 0::bigint);
+select pg_temp.be('b');
+
+-- 看得到也不能改
+do $$ declare w uuid; n int; begin
+  select "WorkId" into w from search_shared_books('', null, null, null, null, null, null, null, 1, 0);
+  update work set status = 'reading' where id = w; get diagnostics n = row_count;
+  if n > 0 then raise exception 'B 竟然能改 A 開放的書'; end if;
+  delete from book where work_id = w; get diagnostics n = row_count;
+  if n > 0 then raise exception 'B 竟然能刪 A 開放的書'; end if;
+end $$;
+do $$ begin
+  perform 1 from user_group_member;
+  raise exception 'API 帳號竟然能直接讀群組';
+exception when insufficient_privilege then null; end $$;
+do $$ begin
+  insert into user_group_member values ('80000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-00000000000d');
+  raise exception 'API 帳號竟然能把人加進群組';
+exception when insufficient_privilege then null; end $$;
+do $$ begin
+  update app_user set share_default = true;
+  raise exception 'API 帳號竟然能改所有人的預設';
+exception when insufficient_privilege then null; end $$;
+do $$ begin
+  perform * from work_sharing(array['00000000-0000-0000-0000-00000000000a'::uuid]);
+  raise exception 'API 帳號竟然能直接問別人的設定';
+exception when insufficient_privilege then null; end $$;
+select pg_temp.be('a');
+delete from author_share;
+
 -- 刪書會一起刪作者關聯與持有版本；刪系列只清掉書的系列欄位
 select set_config('app.user_id', '00000000-0000-0000-0000-00000000000a', true);
 delete from book where title = '第二集';

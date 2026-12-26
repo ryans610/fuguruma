@@ -21,10 +21,12 @@ public static class AliasEndpoints
             // 只列自己藏書裡出現過的署名，和這些人的別名
             var printed = db.AuthorNamesEffective.Where(a => db.BookAuthors.Any(b => b.AuthorNameId == a.Id));
             var people = printed.Where(a => a.PersonId != null).Select(a => a.PersonId);
+            var shares = db.AuthorShares.Join(db.AuthorNamesEffective, s => s.AuthorNameId, a => a.Id, (s, a) => new { a.Id, a.PersonId, s.Shared });
             return Results.Ok(new
             {
                 names = await db.AuthorNamesEffective.Where(a => printed.Any(x => x.Id == a.Id) || people.Contains(a.PersonId)).OrderBy(a => a.Name)
-                    .Select(a => new { a.Id, a.Name, a.PersonId, a.IsOverride, InBooks = db.BookAuthors.Any(b => b.AuthorNameId == a.Id) }).ToListAsync(ct),
+                    .Select(a => new { a.Id, a.Name, a.PersonId, a.IsOverride, InBooks = db.BookAuthors.Any(b => b.AuthorNameId == a.Id),
+                        Shared = shares.Where(s => s.Id == a.Id || s.PersonId == a.PersonId).Min(s => (int?)(s.Shared ? 1 : 0)) }).ToListAsync(ct),
                 targets = await db.People.OrderBy(p => p.Name).ToListAsync(ct),
             });
         });
@@ -99,10 +101,12 @@ public static class AliasEndpoints
         {
             var printed = db.PublisherNamesEffective.Where(n => db.Books.Any(b => b.PublisherNameId == n.Id));
             var publishers = printed.Where(n => n.PublisherId != null).Select(n => n.PublisherId);
+            var shares = db.PublisherShares.Join(db.PublisherNamesEffective, s => s.PublisherNameId, n => n.Id, (s, n) => new { n.Id, n.PublisherId, s.Shared });
             return Results.Ok(new
             {
                 names = await db.PublisherNamesEffective.Where(n => printed.Any(x => x.Id == n.Id) || publishers.Contains(n.PublisherId)).OrderBy(n => n.Name)
-                    .Select(n => new { n.Id, n.Name, n.PublisherId, n.IsOverride, InBooks = db.Books.Any(b => b.PublisherNameId == n.Id) }).ToListAsync(ct),
+                    .Select(n => new { n.Id, n.Name, n.PublisherId, n.IsOverride, InBooks = db.Books.Any(b => b.PublisherNameId == n.Id),
+                        Shared = shares.Where(s => s.Id == n.Id || s.PublisherId == n.PublisherId).Min(s => (int?)(s.Shared ? 1 : 0)) }).ToListAsync(ct),
                 targets = await db.Publishers.OrderBy(p => p.Name).ToListAsync(ct),
                 groups = await db.PublisherGroups.OrderBy(g => g.Name).ToListAsync(ct),
             });

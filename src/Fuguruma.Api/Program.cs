@@ -76,5 +76,7 @@ api.MapBooks();
 api.MapSeries();
 api.MapWorks();
 api.MapAliases();
+api.MapSharing();
+api.MapCovers();
 
 app.Run();

@@ -6,7 +6,7 @@
 
 API 的回應是寫死的假資料，所以這支測試抓不到後端的問題。
 """
-import json, pathlib, subprocess, sys, tempfile, time, urllib.request
+import io, json, pathlib, subprocess, sys, tempfile, time, urllib.request
 from urllib.parse import quote
 from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
@@ -79,30 +79,44 @@ PREQUEL = work('w4', '大宇宙前傳', '筆名甲', '大宇宙', None, 'unread'
 sent = []
 queries = []
 signed_in = True
+state = dict(cover_fails=False)
+sharing = dict(shared=False, peers=[])   # 平常沒有群組，test_group 才有
+PEERS = [dict(id='u9', name='小明', groups=['家人', '讀書會']), dict(id='u8', name='小華', groups=['讀書會'])]
+THEIRS = dict(work('w8', '小明的星海', '筆名甲', '小明的系列', 1, 'finished', 'paper', [edition('b8', '小明的星海', 'paper', '客廳', '青空文化')]), owner=dict(id='u9', name='小明'), tags=['借過'])
 
 
 def detail(i):
-    w = next(w for w in WORKS if w['workId'] == i)
-    return dict(workId=i, status=w['status'], finishedOn=w['finishedOn'], tags=w['tags'], editions=[
-        dict(e, coverUrl=None, note='', seriesNo=w['seriesNo'], series=['大宇宙', '星海系列'] if w['series'] else [],
+    w = next(w for w in WORKS + [THEIRS] if w['workId'] == i)
+    more = dict(owner=w['owner']) if 'owner' in w else dict(share=dict(setting=None, shared=False, source='default'))
+    return dict(more, aliases=['星海的盡頭 原名'] if i in ('w1', 'w8') else [], workId=i, status=w['status'], finishedOn=w['finishedOn'], tags=w['tags'], editions=[
+        dict(e, coverUrl=w['coverUrl'], note='', seriesNo=w['seriesNo'], series=['大宇宙', '星海系列'] if w['series'] else [],
              authors=[dict(name='筆名甲', role='著', canonical='測試作家'), dict(name='林靜', role='譯', canonical=None)]) for e in w['editions']])
 
 
 def api(route):
     path, method = route.request.url.split('/api')[1], route.request.method
+    if path.startswith('/covers/'):
+        return route.fulfill(path=TMP / 'cover.png')
+    if path.endswith('/cover') and method == 'PUT':
+        sent.append((method, path, route.request.headers['content-type']))
+        return route.fulfill(status=500, body='') if state['cover_fails'] else route.fulfill(json=dict(coverUrl=f'/api/covers/{path.split("/")[2]}?v=1'))
     if method != 'GET':
         sent.append((method, path, route.request.post_data_json if route.request.post_data else None))
     if path == '/me':
         return route.fulfill(json=dict(name='測試', isAdmin=True)) if signed_in else route.fulfill(status=401, body='')
     if path.startswith('/lookup'):
-        return route.fulfill(json=dict(isbn=path.split('/')[-1], owned=None, ownedKinds=[], info=dict(title='山徑筆記', authors=[dict(name='陳志文', role='著')],
+        return route.fulfill(json=dict(isbn=path.split('/')[-1], owned=None, ownedKinds=[], peers=['小明'] if sharing['peers'] else [], info=dict(title='山徑筆記', authors=[dict(name='陳志文', role='著')],
                                        publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館', series=[dict(name='山徑', no=3), dict(name='綠野文庫', no=None)])))
     if path.startswith('/books?'):
         found = [w for w in WORKS if ('status=' not in path or f"status={w['status']}" in path) and ('series=' not in path or ('series=s1' in path and w['series']))]
         if 'series=s5' in path:
             found = [PREQUEL]
+        if 'owner=u9' in path: found = [THEIRS]
+        elif 'owner=all' in path: found = found + [THEIRS]
         queries.append(path)
         return route.fulfill(json=dict(total=len(found), items=found))
+    if path == '/sharing' and method == 'GET':
+        return route.fulfill(json=sharing)
     if path.startswith('/works/w') and method == 'GET':
         return route.fulfill(json=detail(path.split('/')[-1]))
     fixed = {'/books': dict(id='x', workId='w9', isNew=True, similar=SIMILAR), '/works/suggestions': SIMILAR, '/series': SERIES, '/tags': [dict(name='散文', count=3), dict(name='科幻', count=1)],
@@ -189,8 +203,95 @@ def test_version(browser):
     ctx.close()
 
 
+def test_group(browser):
+    """群組：看別人開放的書、設定自己的書要不要開放"""
+    ctx = browser.new_context(viewport=dict(width=390, height=844), service_workers='block')
+    ctx.route('**/api/**', api); ctx.set_default_timeout(8000)
+    g = ctx.new_page(); titles = lambda: g.locator('.shelf .title').all_inner_texts(); wait = lambda: g.wait_for_timeout(500)
+    fits = lambda: g.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    g.goto(URL); g.wait_for_selector('.shelf > li'); g.click('text=篩選')
+    ok('群組：沒有加入時看不到相關選項', g.locator('text=誰的書').count() == 0 and 'owner=' not in queries[-1])
+    g.goto(URL + '/settings'); ok('群組：設定裡說明還沒加入', g.locator('text=你還沒有加入群組').count() == 1)
+
+    sharing['peers'] = PEERS
+    g.goto(URL + '/?q=' + quote('星海')); g.wait_for_selector('.owner')
+    ok('群組：搜尋時找得到別人的書，標示是誰的', g.locator('.owner').all_inner_texts() == ['小明'] and 'owner=all' in queries[-1], queries[-1])
+    g.screenshot(path=str(SHOTS / '40-群組搜尋.png')); ok('群組：手機不會橫向捲動', fits())
+    g.click('.book:has(.owner)'); ok('群組：清單展開後只能看', g.locator('.detail input, .detail >> text=和另一個版本連在一起').count() == 0)
+    g.click('.detail >> text=詳細資料'); g.wait_for_selector('.page .notice:has-text("小明的書，只能看")')
+    ok('群組：詳細資料沒有任何修改的按鈕', g.locator('.page input, .page .x, .page >> text=/^(編輯|刪除|拆開|加入)$/').count() == 0 and g.locator('.page >> text=和另一個版本連在一起').count() == 0)
+    ok('群組：看得到狀態、別名、標籤和放在哪裡', all(g.locator(f'.page >> text={t}').count() for t in ('已閱讀', '星海的盡頭 原名', '借過', '客廳')))
+    g.screenshot(path=str(SHOTS / '41-群組的書.png')); g.go_back(); g.wait_for_selector('.page', state='detached')
+    g.click('.book:not(:has(.owner)) >> nth=1'); g.click('text=和另一個版本連在一起'); ok('群組：別人的書不能連成同一本', g.locator('.book:has(.owner)').is_disabled()); g.click('.sheet >> text=取消')
+    g.click('[aria-label=清除]'); wait(); ok('群組：沒搜尋時只列自己的', 'owner=' not in queries[-1] and g.locator('.owner').count() == 0)
+    g.click('text=篩選'); g.select_option('.filters label:has-text("誰的書") select', 'u9'); wait(); ok('群組：看某個人的藏書', titles() == ['小明的星海'] and 'owner=u9' in queries[-1], titles())
+    g.screenshot(path=str(SHOTS / '42-某人的藏書.png'))
+    g.select_option('.filters label:has-text("誰的書") select', 'mine'); g.fill('input[type=search]', '星海'); wait(); ok('群組：可以只找自己的', 'owner=' not in queries[-1])
+
+    # 自己的書
+    g.goto(URL + '/?book=w1'); g.wait_for_selector('.page .share'); share = g.locator('.page .share')
+    ok('開放：詳細資料說明目前的結果', '目前不開放，照你的預設' in share.inner_text() and share.locator('label:has(:checked)').inner_text() == '沒有設定', share.inner_text())
+    share.locator('label', has_text='不開放').scroll_into_view_if_needed(); g.screenshot(path=str(SHOTS / '43-開放設定.png'))
+    share.locator('label').nth(1).click(); g.wait_for_timeout(200); ok('開放：設定單獨一本', sent[-1] == ('PUT', '/works/w1/share', dict(share='open')), sent[-1])
+    g.fill('[aria-label=新的書名別名]', 'Star Sea'); g.press('[aria-label=新的書名別名]', 'Enter'); g.wait_for_timeout(200); ok('書名別名：加入', sent[-1] == ('PUT', '/works/w1/aliases', dict(aliases=['星海的盡頭 原名', 'Star Sea'])), sent[-1])
+    g.click('[aria-label="拿掉別名 星海的盡頭 原名"]'); g.wait_for_timeout(200); ok('書名別名：拿掉', sent[-1] == ('PUT', '/works/w1/aliases', dict(aliases=[])), sent[-1])
+    g.goto(URL + '/settings'); g.wait_for_selector('.share .segment'); ok('開放：列出每個群組有誰', g.locator('.share .plain li').all_inner_texts() == ['家人\n小明', '讀書會\n小明、小華'], g.locator('.share .plain li').all_inner_texts())
+    g.locator('.share').scroll_into_view_if_needed(); g.screenshot(path=str(SHOTS / '44-群組設定.png'))
+    g.click('.share .segment label >> nth=1'); g.wait_for_timeout(200); ok('開放：改預設', sent[-1] == ('PUT', '/sharing', dict(share='open')), sent[-1])
+
+    # 整個系列、作者、出版社
+    g.goto(URL + '/names'); g.click('[aria-label="編輯 林靜"]'); g.click('.page .share label >> nth=2'); g.wait_for_timeout(100); g.screenshot(path=str(SHOTS / '45-作者開放.png')); before = len(sent)
+    g.click('.page .primary'); g.wait_for_selector('.page', state='detached'); ok('開放：設定作者，沒整理過的名稱不會多建對應', sent[before:] == [('PUT', '/authors/share', dict(nameIds=['a2'], share='closed'))], sent[before:])
+    g.click('.entries button:has-text("測試作家")'); before = len(sent); g.click('.page .share label >> nth=1'); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
+    ok('開放：設定同一人時送出每個名稱', sent[-1] == ('PUT', '/authors/share', dict(nameIds=['a1', 'a4'], share='open')) and len(sent) == before + 2, sent[before:])
+    g.click('text=出版社'); g.click('[aria-label="編輯 山海社"]'); before = len(sent); g.click('.page .share label >> nth=2'); g.wait_for_timeout(100); g.screenshot(path=str(SHOTS / '49-出版社開放.png')); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
+    ok('開放：設定出版社', sent[before:] == [('PUT', '/publishers/share', dict(nameIds=['n4'], share='closed'))], sent[before:])
+    g.click('text=系列'); g.click('[aria-label="編輯 山徑系列"]'); g.click('.page .share label >> nth=1'); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
+    ok('開放：設定整個系列', sent[-1][1] == '/series/s3' and sent[-1][2]['share'] == 'open', sent[-1])
+
+    # 新增時設定
+    g.goto(URL + '/scan'); g.fill('[aria-label=ISBN]', ISBN); g.click('text=查詢'); g.wait_for_selector('.card'); ok('新增：提醒群組裡誰也有', g.locator('.notice:has-text("小明也有這本")').count() == 1)
+    g.locator('.card .share').scroll_into_view_if_needed(); g.screenshot(path=str(SHOTS / '46-新增時開放.png'))
+    g.click('.card .share label >> nth=1'); g.click('.card .primary'); g.wait_for_selector('.card', state='detached'); ok('新增：一起送出開放設定', next(b for m, p, b in reversed(sent) if p == '/books')['share'] == 'open')
+
+    g.set_viewport_size(dict(width=1440, height=900)); g.goto(URL + '/?q=' + quote('星海') + '&book=w8'); g.wait_for_selector('.owner'); g.wait_for_selector('text=小明的書，只能看'); g.wait_for_timeout(200)
+    ok('群組：電腦版篩選列排成一列', fits() and len({round(b['y']) for b in (x.bounding_box() for x in g.locator('.filters label').all())}) == 1); g.screenshot(path=str(SHOTS / '47-群組電腦版.png'))
+    g.set_viewport_size(dict(width=320, height=640)); g.goto(URL + '/?q=' + quote('星海')); g.wait_for_selector('.owner'); ok('群組：320px 不會橫向捲動', fits())
+    g.click('.tools .row > button >> nth=-1'); g.wait_for_selector('.covers .owner'); g.wait_for_timeout(200); g.locator('.owner').scroll_into_view_if_needed(); ok('群組：封面牆也標示是誰的，名字沒有被切掉', fits() and g.locator('.owner').evaluate('e => e.scrollWidth <= e.clientWidth')); g.screenshot(path=str(SHOTS / '48-群組封面牆.png'))
+    sharing['peers'] = []
+    ctx.close()
+
+
+def test_cover(browser):
+    """自己上傳封面、書名和別名交換"""
+    Image.new('RGBA', (2000, 3000), (40, 90, 120, 255)).save(TMP / 'cover.png'); (TMP / 'bad.png').write_text('x')
+    exif = Image.Exif(); exif[0x010F] = 'CameraMaker'; exif[0x0112] = 6; Image.new('RGB', (3000, 2000), (200, 60, 40)).save(TMP / 'photo.jpg', exif=exif)   # 6：手機直拍，要轉正
+    ctx = browser.new_context(viewport=dict(width=390, height=844), service_workers='block')
+    ctx.route('**/api/**', api); ctx.set_default_timeout(8000)
+    # Playwright 在 WebKit 讀不到二進位的請求內容，所以從頁面裡拿
+    ctx.add_init_script('const real = fetch; window.fetch = (u, o) => { if (o?.body instanceof Blob) window.uploaded = o.body; return real(u, o) }')
+    g = ctx.new_page(); g.goto(URL + '/?book=w3'); g.wait_for_selector('.page .card'); pick = g.locator('.page .card input[type=file]')
+    pick.set_input_files(TMP / 'photo.jpg'); g.wait_for_function('window.uploaded'); g.wait_for_timeout(300)
+    raw = bytes(g.evaluate('uploaded.arrayBuffer().then((b) => [...new Uint8Array(b)])')); got = Image.open(io.BytesIO(raw))
+    ok('封面：縮小成 JPEG 再上傳，照片轉正', sent[-1] == ('PUT', '/books/b4/cover', 'image/jpeg') and got.format == 'JPEG' and got.size == (600, 900), (sent[-1], got.size))
+    ok('封面：去掉照片裡的資訊', len(got.getexif()) == 0 and b'CameraMaker' not in raw)
+    before = len(sent); pick.set_input_files(TMP / 'bad.png'); g.wait_for_selector('.page [role=alert]'); ok('封面：不是圖片時說明原因，也不會送出', len(sent) == before and '不是可以用的圖片' in g.locator('.page [role=alert]').inner_text())
+    WORKS[2]['coverUrl'] = '/api/covers/b4?v=1'; g.goto(URL + '/?book=w3'); g.wait_for_selector('.page img.cover'); g.wait_for_timeout(300); g.screenshot(path=str(SHOTS / '50-自己的封面.png'))
+    g.click('text=移除上傳的封面'); g.wait_for_timeout(200); ok('封面：可以移除', sent[-1][:2] == ('DELETE', '/books/b4/cover'), sent[-1]); WORKS[2]['coverUrl'] = None
+    g.goto(URL + '/?book=w1'); g.click('[aria-label="把 星海的盡頭 原名 設為書名"]'); g.wait_for_timeout(200); ok('書名別名：和書名交換', sent[-1] == ('POST', '/works/w1/title', dict(alias='星海的盡頭 原名')), sent[-1])
+    g.locator('.page .tags >> nth=1').scroll_into_view_if_needed(); g.screenshot(path=str(SHOTS / '51-別名交換.png'))
+    for fails in (False, True):
+        state['cover_fails'] = fails; g.goto(URL + '/scan'); g.fill('[aria-label=ISBN]', ISBN); g.click('text=查詢'); g.wait_for_selector('.card'); g.set_input_files('.card input[type=file]', TMP / 'photo.jpg'); g.wait_for_selector('.card .head img[src^="blob:"]')
+        if not fails: g.screenshot(path=str(SHOTS / '52-新增時上傳封面.png'))
+        before = len(sent); g.click('.card .primary'); g.wait_for_selector('.card', state='detached'); names = [x[1] for x in sent[before:]]
+        ok(f'新增：書存好後才上傳封面{"，失敗時說明書已經加入" if fails else ""}', names == ['/books', '/books/x/cover'] and (g.locator('[role=alert]:has-text("書已加入，但封面沒有上傳")').count() == 1) == fails, names)
+    state['cover_fails'] = False
+    g.set_viewport_size(dict(width=320, height=640)); g.goto(URL + '/?book=w1'); g.wait_for_selector('.page .swap'); width = g.evaluate("document.querySelector('.page').scrollWidth"); ok('封面和別名：320px 不會橫向捲動', width == 320, width)
+    ctx.close()
+
+
 def test_loading(browser):
-    """進度條、轉圈圈、手機捲到底自動載入"""
+    """進度條、轉圈圈、捲到底自動載入"""
     many = [work(f'm{i}', f'第 {i} 本', '筆名甲', None, None, 'unread', 'ebook', [edition(f'mb{i}', f'第 {i} 本', 'ebook', 'Readmoo 讀墨', '青空文化')]) for i in range(130)]
     held, asked, state = [], [], dict(hold=True, fail=False)
 
@@ -244,7 +345,12 @@ def test_loading(browser):
     ok('載入：全頁畫面上也看得到進度條', g.evaluate("(() => { const b = document.querySelector('.page .loadbar').getBoundingClientRect(); return b.top === 0 && b.width === innerWidth })()")); ctx.unroute('**/api/works/**')
     held.clear(); state['hold'] = False
 
-    g.set_viewport_size(dict(width=820, height=1180)); asked.clear(); g.goto(URL); count(50); end(); g.wait_for_timeout(500); ok('平板：維持按鈕', asked == [0] and rows.count() == 50 and g.locator('.more').count() == 1, asked)
+    for width, height, name in ((820, 1180, '平板'), (1280, 800, '電腦'), (2560, 1440, '2K')):
+        g.set_viewport_size(dict(width=width, height=height)); asked.clear(); g.goto(URL); g.wait_for_selector('.more'); g.wait_for_timeout(700); start = list(asked)
+        ok(f'{name}：沒捲動時不會多載入', start == [0] or name == '2K', start)
+        roll = lambda: g.evaluate("(() => { const m = document.querySelector('.library'); m.scrollTo(0, m.scrollHeight); scrollTo(0, document.documentElement.scrollHeight) })()")
+        g.screenshot(path=str(SHOTS / f'53-{name}-清單.png'))
+        roll(); count(100) if len(start) == 1 else None; g.wait_for_timeout(500); ok(f'{name}：捲到底自動載入，一次一頁', len(asked) == len(start) + 1, (start, asked)); roll(); count(130); ok(f'{name}：全部載入', g.locator('.more').count() == 0)
     ctx.close()
 
 
@@ -323,6 +429,8 @@ def test_wide(browser):
     g.click('.entries button >> nth=1'); g.wait_for_selector('.page'); ok('寬：標籤在右欄編輯', not modal()); g.keyboard.press('Escape'); g.wait_for_selector('.page', state='detached')
     g.click('main > .segment >> text=系列'); g.click('.entries button >> nth=0'); g.wait_for_selector('.page'); g.click('.entries button:has-text("星海系列")'); g.wait_for_timeout(100); ok('寬：直接換另一個系列編輯', g.input_value('.page form > label input') == '星海系列' and len(asked) == count + 3)
 
+    g.click('main > .segment >> text=作者'); g.wait_for_selector('.checks li'); same = box('main > .segment'); g.click('main > .segment >> text=版本'); g.wait_for_selector('.pairs li'); ok('寬：版本和整理的其他分類一樣寬', box('main > .segment') == same, (same, box('main > .segment')))
+
     # 新增、匯入
     g.click('nav >> text=新增'); g.wait_for_selector('[aria-label=ISBN]'); ok('電腦：新增先輸入 ISBN，不開相機', g.locator('.scanner').count() == 0 and g.evaluate("document.activeElement.ariaLabel || document.activeElement.getAttribute('aria-label')") == 'ISBN')
     g.keyboard.type(ISBN); g.keyboard.press('Enter'); g.wait_for_selector('.card'); shot('30-電腦新增'); ok('電腦：像條碼槍那樣輸入，表單在右邊', box('.card')['x'] > box('.status')['x'] + 300)
@@ -331,12 +439,14 @@ def test_wide(browser):
     g.goto(URL + '/import'); two = [h.bounding_box() for h in g.locator('main h2').all()]; ok('寬：匯入兩欄並排', two[0]['y'] == two[1]['y'] and two[1]['x'] > two[0]['x'] + 300)
     g.goto(URL + '/names?tab=works'); g.wait_for_selector('.pairs li'); row = [x.bounding_box()['y'] for x in g.locator('.pairs li > *').all()]; ok('寬：相近的版本左右對照', max(row) - min(row) < 20, row)
 
-    for width, height in ((700, 900), (820, 1180), (932, 430), (1100, 800), (1400, 900), (1920, 1080)):
+    for width, height in ((700, 900), (820, 1180), (932, 430), (1100, 800), (1400, 900), (1920, 1080), (2048, 1152), (2560, 1440)):
         g.set_viewport_size(dict(width=width, height=height)); wrong = []
         for path in ('/?book=w1', '/?view=series', '/scan', '/names', '/import'):
             g.goto(URL + path); g.wait_for_timeout(250)
             if g.evaluate('document.documentElement.scrollWidth > innerWidth'): wrong.append(path)
         ok(f'{width}px 不會橫向捲動', wrong == [], wrong or '')
+    g.set_viewport_size(dict(width=2560, height=1440)); g.goto(URL); g.wait_for_selector('.shelf > li'); rows = [x.bounding_box()['y'] for x in g.locator('.shelf > li').all()]; ok('2K：清單一列有好幾本', len(set(rows)) == 1, rows)
+    g.click('.work >> nth=0'); g.wait_for_selector('.page dl'); g.keyboard.press('ArrowRight'); g.wait_for_timeout(200); ok('2K：左右換書', 'book=w2' in g.url)
     g.set_viewport_size(dict(width=820, height=1180)); g.goto(URL); g.click('.book >> nth=0'); g.wait_for_selector('.page dl'); shot('23-中詳細資料')
     ok('中：詳細資料從右側滑出', modal() and box('.page')['x'] > 300 and box('.page')['x'] + box('.page')['width'] >= 800, box('.page'))
     g.mouse.click(200, 700); g.wait_for_selector('.page', state='detached'); ok('中：點旁邊就關閉', 'book=' not in g.url)
@@ -496,7 +606,7 @@ def test_app(browser, readmoo_file):
     g.fill('.page input[type=search]', '大宇宙'); found = g.locator('.page li:has([aria-label^="加入 "])').all_inner_texts(); ok('整理：不能把自己的上層加到底下，同名的系列可以', len(found) == 1 and '目前在「大宇宙」底下' in found[0], found)
     g.fill('.page [aria-label=新別名]', 'Stars'); g.press('.page [aria-label=新別名]', 'Enter'); g.fill('.page [aria-label=新別名]', '忘了按加入'); shot('36-系列別名')
     g.click('.page [aria-label="移除 星海舊名"]'); g.select_option('.page select', 's3'); g.click('.page .primary'); g.wait_for_selector('.page', state='detached')
-    ok('整理：編輯系列', sent[-1] == ('PUT', '/series/s1', dict(name='星海系列', add=[], remove=[], parentId='s3', addAliases=['Stars', '忘了按加入'], removeAliases=['星海舊名'])), sent[-1])
+    ok('整理：編輯系列', sent[-1] == ('PUT', '/series/s1', dict(name='星海系列', add=[], remove=[], parentId='s3', addAliases=['Stars', '忘了按加入'], removeAliases=['星海舊名'], share='default')), sent[-1])
     ok('整理：沒有書的系列也列出來', '沒有書' in g.locator('.checks li:has-text("空的系列")').inner_text())
     g.click('[aria-label="編輯 山徑系列"]'); ok('整理：有書的系列沒有刪除鈕', g.locator('.page >> text=刪除這個系列').count() == 0); g.click('.page >> text=返回'); g.wait_for_selector('.page', state='detached')
     g.click('[aria-label="編輯 空的系列"]'); g.click('.page >> text=刪除這個系列'); g.wait_for_selector('.page', state='detached'); ok('整理：刪除沒有書的系列', sent[-1][:2] == ('DELETE', '/series/s2'), sent[-1])
@@ -551,6 +661,8 @@ if __name__ == '__main__':
             browser = p.chromium.launch(args=['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', f'--use-file-for-fake-video-capture={camera}'])
             test_update(browser)
             test_version(browser)
+            test_group(browser)
+            test_cover(browser)
             test_loading(browser)
             test_wide(browser)
             test_app(browser, test_exporter(browser))

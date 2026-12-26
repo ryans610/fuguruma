@@ -91,6 +91,7 @@ legend { font-size: .875rem; color: var(--muted); padding: 0; margin-bottom: .25
 .book .sub { grid-column: 1; }
 .side { grid-column: 2; grid-row: 1 / span 3; display: grid; justify-items: end; align-content: start; gap: .25rem; }
 .side .sub { font-size: .8125rem; }
+.owner { font-size: .8125rem; line-height: 1; padding: .3rem .5rem; border-radius: .375rem; border: 1px solid var(--muted); background: var(--panel); color: var(--ink); font-weight: 600; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .state { font-size: .8125rem; line-height: 1; padding: .3rem .5rem; border-radius: 1rem; border: 1px solid var(--line); color: var(--muted); }
 .state.reading { background: var(--btn); border-color: var(--btn); color: var(--onbtn); }
 .state.finished { background: var(--notice); border-color: transparent; color: var(--accent); }
@@ -122,14 +123,20 @@ ol { margin: .5rem 0; padding-left: 1.5rem; display: grid; gap: .625rem; }
 .pick button { flex: none; padding-inline: .5rem; }
 .checks li { flex-wrap: nowrap; align-items: center; }
 .checks li > button { flex: none; }
-.tags { display: grid; gap: .625rem; }
-.tags h2 { margin: 0; }
+.tags, .share { display: grid; gap: .625rem; }
+.tags h2, .share h2 { margin: 0; }
 .taglist { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
 .taglist li { display: flex; align-items: center; border: 1px solid var(--line); border-radius: 1.375rem; background: var(--panel); padding-left: .875rem; min-width: 0; }
+.taglist li > span { padding: .5rem 0; overflow-wrap: anywhere; }
 .taglist .link { margin: 0; overflow-wrap: anywhere; }
 .taglist .x { border: 0; background: none; padding: 0; width: 2.5rem; flex: none; display: grid; place-items: center; }
 .taglist .x svg { width: 1rem; fill: none; stroke: var(--muted); stroke-width: 1.75; stroke-linecap: round; }
 div.taglist button { border-radius: 1.375rem; padding: .25rem .875rem; white-space: normal; color: var(--muted); font-size: .9375rem; }
+.taglist .swap { padding: .25rem .375rem; margin-left: .25rem; font-size: .875rem; flex: none; }
+.taglist .swap + .x { width: 2.25rem; }
+.file { position: relative; cursor: pointer; }
+.file.off { opacity: .5; cursor: default; }
+.file:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .done { justify-self: start; }
 .pick + .row { margin-top: .75rem; }
 .fresh { margin-top: .5rem; white-space: normal; overflow-wrap: anywhere; }
@@ -203,6 +210,8 @@ dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .7
 .covers .book > .sub:not(.title + .sub) { display: none; }
 .covers .state { flex: none; white-space: nowrap; }
 .covers .side { display: flex; align-items: center; gap: .5rem; margin-top: .25rem; }
+.covers .side:has(.owner) { flex-wrap: wrap; }
+.covers .owner { flex: none; max-width: 100%; }
 .art { width: 100%; aspect-ratio: 2 / 3; object-fit: contain; object-position: bottom; margin-bottom: .375rem; border-radius: .125rem; }
 .plain-art { display: grid; place-items: center; padding: .75rem .5rem .75rem .875rem; background: var(--panel); border: 1px solid var(--line); border-left: .5rem solid var(--spine); font: 600 .9375rem/1.5 "Hiragino Mincho ProN", "Noto Serif CJK TC", "Songti TC", serif; text-align: center; overflow: hidden; overflow-wrap: anywhere; }
 .columns > div { display: grid; gap: .875rem; align-content: start; min-width: 0; }
@@ -305,5 +314,19 @@ dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .7
   .brand { grid-template-columns: auto 1fr; align-items: center; gap: .75rem; padding: 0 .5rem; margin-bottom: 1rem; }
   .brand strong { display: block; color: #fff; letter-spacing: .06em; font-family: "Hiragino Mincho ProN", "Noto Serif CJK TC", "Songti TC", serif; }
   .library .filters { grid-template-columns: repeat(6, 1fr); }
+  .library .filters.group { grid-template-columns: repeat(7, 1fr); }
   .checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2rem; }
+}
+
+/* 2K 螢幕：樣子相同，一列放更多。清單的每一欄都要放得下書名和狀態 */
+@media (min-width: 2000px) {
+  :root { --dock: calc(env(safe-area-inset-right) + clamp(28rem, 24vw, 38rem)); }
+  main.split { padding-inline: 2rem; }
+  .split .shelf:not(.covers) { display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); column-gap: 2rem; align-items: stretch; }
+  .split .shelf:not(.covers) > li { display: grid; }
+  .covers { grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 1.75rem 1.25rem; }
+  .checks { grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); }
+  .entries:not(.nested) { display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); column-gap: 2rem; align-items: start; }
+  .browser { grid-template-columns: minmax(18rem, 1fr) 4fr; }
+  main.columns { max-width: 100rem; gap: 1.5rem 4rem; }
 }

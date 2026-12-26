@@ -39,6 +39,8 @@ public sealed class ApiTests(ApiFixture api)
         { "PUT", $"/api/books/{Guid.Empty}" }, { "POST", "/api/series/merge" }, { "PUT", $"/api/works/{Guid.Empty}/tags" }, { "GET", "/api/tags" }, { "POST", "/api/tags/rename" },
         { "PUT", $"/api/authors/{Guid.Empty}" }, { "PUT", $"/api/publishers/{Guid.Empty}" }, { "PUT", $"/api/publishers/groups/{Guid.Empty}" },
         { "DELETE", $"/api/series/{Guid.Empty}" }, { "GET", "/api/publishers" }, { "POST", "/api/publishers/link" }, { "POST", "/api/publishers/group" },
+        { "GET", "/api/sharing" }, { "PUT", "/api/sharing" }, { "PUT", $"/api/works/{Guid.Empty}/share" }, { "PUT", "/api/authors/share" }, { "PUT", $"/api/works/{Guid.Empty}/aliases" },
+        { "PUT", "/api/publishers/share" }, { "POST", $"/api/works/{Guid.Empty}/title" }, { "GET", $"/api/covers/{Guid.Empty}" }, { "PUT", $"/api/books/{Guid.Empty}/cover" }, { "DELETE", $"/api/books/{Guid.Empty}/cover" },
     };
 
     [Theory, MemberData(nameof(Protected))]
@@ -99,6 +101,309 @@ public sealed class ApiTests(ApiFixture api)
         Assert.Equal(["甲匯入的書", "甲的書", "甲的書：二版"], Titles(mine).Order(StringComparer.Ordinal));
         Assert.Equal("finished", mine.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("title").GetString() == "甲的書").GetProperty("status").GetString());
         Assert.Equal(["乙匯入的書", "乙的書"], Titles(await b.Get("/api/books")).Order(StringComparer.Ordinal));
+    }
+
+    // ── 群組開放 ──
+
+    private async Task Group(params TestUser[] members)
+    {
+        var id = Guid.NewGuid();
+        await api.ExecuteAsync($"insert into user_group (id, name) values ('{id}', '群組{id:N}')");
+        foreach (var m in members) await api.ExecuteAsync($"insert into user_group_member values ('{id}', '{m.Id}')");
+    }
+    private static async Task Ok(TestUser u, string url, object body, HttpMethod? method = null) =>
+        Assert.Equal(HttpStatusCode.NoContent, await u.Status(method ?? HttpMethod.Put, url, body));
+    private static async Task<string[]> Peer(TestUser viewer, TestUser owner) => [.. Titles(await viewer.Get($"/api/books?owner={owner.Id}")).Order(StringComparer.Ordinal)];
+
+    [Fact]
+    public async Task 一個人可以在很多個群組而且只看得到共同群組的人()
+    {
+        var (a, b, c, d) = (await api.UserAsync(), await api.UserAsync(), await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        await Group(b, c);
+        foreach (var (u, title) in new[] { (a, "甲"), (b, "乙"), (c, "丙"), (d, "丁") })
+        {
+            await Ok(u, "/api/sharing", new { share = "open" });
+            await u.Post("/api/books", Book(title + "的書"));
+        }
+        static async Task<Guid[]> Peers(TestUser u) => [.. (await u.Get("/api/sharing")).GetProperty("peers").EnumerateArray().Select(p => Id(p, "id")).Order()];
+        Assert.Equal([b.Id], await Peers(a));
+        Assert.Equal(new[] { a.Id, c.Id }.Order(), await Peers(b));
+        Assert.Empty(await Peers(d));
+
+        async Task<string[]> All(TestUser u) => [.. Titles(await u.Get("/api/books?owner=all")).Order(StringComparer.Ordinal)];
+        Assert.Equal(new[] { "甲的書", "乙的書" }.Order(StringComparer.Ordinal), await All(a));
+        Assert.Equal(new[] { "甲的書", "乙的書", "丙的書" }.Order(StringComparer.Ordinal), await All(b));
+        Assert.Equal(["丁的書"], await All(d));
+        Assert.Empty(await Peer(a, c));   // 朋友的朋友不算
+        Assert.Equal(["甲的書"], Titles(await a.Get("/api/books")));   // 沒有指定時和以前一樣只有自己的
+        Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Get, "/api/books?owner=x"));
+
+        // 移出群組就馬上看不到
+        await api.ExecuteAsync($"delete from user_group_member where user_id = '{b.Id}'");
+        Assert.Equal(["甲的書"], await All(a));
+    }
+
+    [Fact]
+    public async Task 開放順序是書再來系列和作者最後是預設()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        await a.Post("/api/books", Book("普通"));
+        var inSeries = await a.Post("/api/books", Book("系列內", series: "開放系列"));
+        await a.Post("/api/books", Book("作者的", author: "藏起來"));
+        await a.Post("/api/books", new { title = "新增時開放", kind = "paper", share = "open" });
+        Assert.Equal(["新增時開放"], await Peer(b, a));   // 預設不開放
+
+        var series = Id(Named(await a.Get("/api/series"), "開放系列"), "id");
+        await Ok(a, $"/api/series/{series}", new { name = "開放系列", add = Array.Empty<Guid>(), remove = Array.Empty<Guid>(), share = "open" });
+        await a.Post("/api/books", Book("之後加的", series: "開放系列"));
+        Assert.Equal(new[] { "之後加的", "新增時開放", "系列內" }.Order(StringComparer.Ordinal), await Peer(b, a));
+        Assert.True(Named(await a.Get("/api/series"), "開放系列").GetProperty("shared").GetBoolean());
+
+        // 舊的前端沒有送 share，不能把設定清掉
+        await Ok(a, $"/api/series/{series}", new { name = "開放系列", add = Array.Empty<Guid>(), remove = Array.Empty<Guid>() });
+        Assert.True(Named(await a.Get("/api/series"), "開放系列").GetProperty("shared").GetBoolean());
+
+        Assert.Empty(Titles(await b.Get($"/api/books?owner={a.Id}&series={series}")));   // 系列是各人自己的，不能拿來篩別人的書
+
+        // 作者不開放：預設打開也不開放，和系列衝突時也以不開放為準
+        await Ok(a, "/api/sharing", new { share = "open" });
+        var names = (await a.Get("/api/authors")).GetProperty("names");
+        await Ok(a, "/api/authors/share", new { nameIds = new[] { Id(Named(names, "藏起來" + _tag), "id") }, share = "closed" });
+        Assert.Equal(0, Named((await a.Get("/api/authors")).GetProperty("names"), "藏起來" + _tag).GetProperty("shared").GetInt32());
+        await a.Post("/api/books", Book("衝突", author: "藏起來", series: "開放系列"));
+        var now = await Peer(b, a);
+        Assert.Contains("普通", now);
+        Assert.DoesNotContain("作者的", now);
+        Assert.DoesNotContain("衝突", now);
+
+        // 個別書籍蓋過全部，也能改回沒設定
+        await Ok(a, $"/api/works/{Id(inSeries, "workId")}/share", new { share = "closed" });
+        Assert.DoesNotContain("系列內", await Peer(b, a));
+        var share = (await a.Get($"/api/works/{Id(inSeries, "workId")}")).GetProperty("share");
+        Assert.False(share.GetProperty("shared").GetBoolean());
+        Assert.Equal("book", share.GetProperty("source").GetString());
+        await Ok(a, $"/api/works/{Id(inSeries, "workId")}/share", new { share = "default" });
+        Assert.Contains("系列內", await Peer(b, a));
+
+        await Ok(a, "/api/authors/share", new { nameIds = new[] { Id(Named(names, "藏起來" + _tag), "id") }, share = "default" });
+        Assert.Contains("作者的", await Peer(b, a));
+        Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Put, "/api/sharing", new { share = "default" }));
+        Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Put, $"/api/works/{Id(inSeries, "workId")}/share", new { share = "x" }));
+    }
+
+    [Fact]
+    public async Task 出版社的開放設定和系列作者同一層()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        await a.Post("/api/books", Book("舊名的書", publisher: "舊社"));
+        await a.Post("/api/books", Book("新名的書", publisher: "新社"));
+        await a.Post("/api/books", Book("別家的書", publisher: "別家"));
+        var names = (await a.Get("/api/publishers")).GetProperty("names");
+        var (old, now) = (Id(Named(names, "舊社" + _tag), "id"), Id(Named(names, "新社" + _tag), "id"));
+        await Ok(a, "/api/publishers/link", new { nameIds = new[] { old, now }, newName = "新社" + _tag }, HttpMethod.Post);
+
+        await Ok(a, "/api/publishers/share", new { nameIds = new[] { old }, share = "open" });
+        Assert.Equal(new[] { "新名的書", "舊名的書" }.Order(StringComparer.Ordinal), await Peer(b, a));   // 同一家的每個名稱都算
+        Assert.Equal(1, Named((await a.Get("/api/publishers")).GetProperty("names"), "新社" + _tag).GetProperty("shared").GetInt32());
+        await a.Post("/api/books", Book("之後加的", publisher: "新社"));
+        Assert.Contains("之後加的", await Peer(b, a));
+
+        // 作者不開放、出版社開放：以不開放為準
+        var author = Id(Named((await a.Get("/api/authors")).GetProperty("names"), "筆名甲" + _tag), "id");
+        await Ok(a, "/api/authors/share", new { nameIds = new[] { author }, share = "closed" });
+        Assert.Empty(await Peer(b, a));
+        await Ok(a, "/api/authors/share", new { nameIds = new[] { author }, share = "default" });
+
+        // 出版社不開放蓋過使用者預設
+        await Ok(a, "/api/sharing", new { share = "open" });
+        await Ok(a, "/api/publishers/share", new { nameIds = new[] { now }, share = "closed" });
+        Assert.Equal(["別家的書"], await Peer(b, a));
+        await Ok(a, "/api/publishers/share", new { nameIds = new[] { now }, share = "default" });
+        Assert.Equal(4, (await Peer(b, a)).Length);
+        Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Put, "/api/publishers/share", new { nameIds = new[] { now }, share = "x" }));
+    }
+
+    private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3], Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 9];
+
+    [Fact]
+    public async Task 自己上傳封面()
+    {
+        var (a, b, c) = (await api.UserAsync(), await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        var added = await a.Post("/api/books", new { title = "有封面", kind = "paper", coverUrl = "https://img.example/1.jpg" });
+        var (book, work) = (Id(added, "id"), Id(added, "workId"));
+        async Task<HttpResponseMessage> Put(TestUser u, byte[] image) => await u.Http.PutAsync($"/api/books/{book}/cover", new ByteArrayContent(image));
+        async Task<string?> Cover() => (await a.Get("/api/books")).GetProperty("items")[0].GetProperty("coverUrl").GetString();
+
+        Assert.Equal(HttpStatusCode.OK, (await Put(a, Jpeg)).StatusCode);
+        var first = await Cover();
+        Assert.StartsWith($"/api/covers/{book}?v=", first);
+        Assert.Equal(HttpStatusCode.OK, (await Put(a, Png)).StatusCode);
+        var second = await Cover();
+        Assert.NotEqual(first, second);   // 換圖後網址不同，瀏覽器才不會拿舊的
+
+        using (var res = await a.Http.GetAsync(second))
+        {
+            Assert.Equal("image/png", res.Content.Headers.ContentType!.MediaType);
+            Assert.Equal(Png, await res.Content.ReadAsByteArrayAsync());
+            Assert.True(res.Headers.CacheControl!.Private);
+            Assert.Equal("nosniff", Assert.Single(res.Headers.GetValues("X-Content-Type-Options")));
+        }
+
+        // 沒開放時誰都看不到，開放後只有同群組看得到，而且都改不了
+        Assert.Equal(HttpStatusCode.NotFound, await b.Status(HttpMethod.Get, second!));
+        await Ok(a, $"/api/works/{work}/share", new { share = "open" });
+        Assert.Equal(HttpStatusCode.OK, await b.Status(HttpMethod.Get, second!));
+        Assert.Equal(HttpStatusCode.NotFound, await c.Status(HttpMethod.Get, second!));
+        Assert.Equal(HttpStatusCode.NotFound, (await Put(b, Jpeg)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, await b.Status(HttpMethod.Delete, $"/api/books/{book}/cover"));
+
+        // 不是圖片、夾帶程式的 SVG、太大
+        Assert.Equal(HttpStatusCode.BadRequest, (await Put(a, "<svg onload='x'/>"u8.ToArray())).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Put(a, [])).StatusCode);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await Put(a, [.. Jpeg, .. new byte[1024 * 1024]])).StatusCode);
+        Assert.Equal(second, await Cover());
+
+        await Ok(a, $"/api/books/{book}/cover", new { }, HttpMethod.Delete);
+        Assert.Equal("https://img.example/1.jpg", await Cover());   // 換回原本的
+        Assert.Equal(HttpStatusCode.NotFound, await a.Status(HttpMethod.Get, second!));
+
+        // 上傳的優先於其他版本的封面；刪書時一起刪掉
+        var two = await a.Post("/api/books", new { title = "有封面：二版", kind = "ebook" });
+        Assert.Equal(HttpStatusCode.OK, (await a.Http.PutAsync($"/api/books/{Id(two, "id")}/cover", new ByteArrayContent(Jpeg))).StatusCode);
+        await Ok(a, "/api/works/link", new { workIds = new[] { work, Id(two, "workId") } }, HttpMethod.Post);
+        Assert.StartsWith($"/api/covers/{Id(two, "id")}", await Cover());
+        await Ok(a, $"/api/books/{Id(two, "id")}", new { }, HttpMethod.Delete);
+        Assert.Equal(0L, await api.ScalarAsync($"select count(*) from book_cover where owner_id = '{a.Id}'"));
+    }
+
+    [Fact]
+    public async Task 書名和別名交換()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        var one = await a.Post("/api/books", Book("魔戒", series: "中土"));
+        var two = await a.Post("/api/books", new { title = "魔戒", kind = "ebook", publisher = "別家" + _tag });
+        var three = await a.Post("/api/books", new { title = "魔戒（插圖版）", kind = "paper" });
+        await Ok(a, "/api/works/link", new { workIds = new[] { Id(one, "workId"), Id(two, "workId"), Id(three, "workId") } }, HttpMethod.Post);
+        var work = Id((await a.Get("/api/books")).GetProperty("items")[0], "workId");
+        await Ok(a, $"/api/works/{work}/aliases", new { aliases = new[] { "指環王", "The Lord of the Rings" } });
+        await Ok(a, $"/api/works/{work}/share", new { share = "open" });
+
+        await Ok(a, $"/api/works/{work}/title", new { alias = "指環王" }, HttpMethod.Post);
+        var detail = await a.Get($"/api/works/{work}");
+        Assert.Equal(["指環王", "指環王", "魔戒（插圖版）"], detail.GetProperty("editions").EnumerateArray().Select(e => e.GetProperty("title").GetString()!));
+        Assert.Equal(new[] { "The Lord of the Rings", "魔戒" }.Order(StringComparer.Ordinal), detail.GetProperty("aliases").EnumerateArray().Select(x => x.GetString()!).Order(StringComparer.Ordinal));
+        Assert.Equal(["指環王"], Titles(await a.Get("/api/books?q=魔戒")));
+
+        await Ok(a, $"/api/works/{work}/title", new { alias = "魔戒" }, HttpMethod.Post);   // 換得回來
+        Assert.Equal(["魔戒"], Titles(await a.Get("/api/books")));
+        Assert.Equal(HttpStatusCode.NotFound, await a.Status(HttpMethod.Post, $"/api/works/{work}/title", new { alias = "沒有的" }));
+        Assert.Equal(HttpStatusCode.NotFound, await b.Status(HttpMethod.Post, $"/api/works/{work}/title", new { alias = "指環王" }));
+    }
+
+    [Fact]
+    public async Task 看得到群組成員開放的書但是改不了()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        var isbn = NewIsbn();
+        var open = await a.Post("/api/books", new { isbn, title = "開放的書", kind = "paper", location = "客廳", copyNote = "簽名書", tags = new[] { "科幻" }, series = "甲的系列", status = "finished", share = "open" });
+        var closed = await a.Post("/api/books", Book("不開放的書"));
+        var (work, book) = (Id(open, "workId"), Id(open, "id"));
+
+        var detail = await b.Get($"/api/works/{work}");
+        Assert.Equal(a.Id, Id(detail.GetProperty("owner"), "id"));
+        Assert.False(detail.TryGetProperty("share", out _));
+        Assert.Equal("科幻", detail.GetProperty("tags")[0].GetString());
+        var copy = detail.GetProperty("editions")[0].GetProperty("copies")[0];
+        Assert.Equal(("客廳", "簽名書"), (copy.GetProperty("location").GetString(), copy.GetProperty("note").GetString()));
+        Assert.Equal(HttpStatusCode.NotFound, await b.Status(HttpMethod.Get, $"/api/works/{Id(closed, "workId")}"));
+        Assert.False((await a.Get($"/api/works/{work}")).TryGetProperty("owner", out _));   // 自己看自己的書不會標成別人的
+
+        var row = Assert.Single((await b.Get("/api/books?owner=all&tag=科幻")).GetProperty("items").EnumerateArray());
+        Assert.Equal(a.Id, Id(row.GetProperty("owner"), "id"));
+        Assert.Single((await b.Get($"/api/lookup/{isbn}")).GetProperty("peers").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, (await b.Get($"/api/lookup/{isbn}")).GetProperty("owned").ValueKind);
+        Assert.Empty((await a.Get($"/api/lookup/{isbn}")).GetProperty("peers").EnumerateArray());
+
+        // 別人的標籤、系列、作者不會跑進自己的選單
+        Assert.Empty((await b.Get("/api/tags")).EnumerateArray());
+        Assert.Empty((await b.Get("/api/series")).EnumerateArray());
+        Assert.Empty((await b.Get("/api/works/suggestions")).EnumerateArray());
+
+        var before = (await a.Get($"/api/works/{work}")).GetRawText();
+        var mine = await b.Post("/api/books", Book("乙的書"));
+        foreach (var (method, url, body) in new (HttpMethod, string, object?)[]
+        {
+            (HttpMethod.Put, $"/api/works/{work}/status", new { status = "unread" }), (HttpMethod.Put, $"/api/works/{work}/tags", new { tags = new[] { "改" } }),
+            (HttpMethod.Put, $"/api/works/{work}/aliases", new { aliases = new[] { "改" } }), (HttpMethod.Put, $"/api/works/{work}/share", new { share = "closed" }),
+            (HttpMethod.Put, $"/api/books/{book}", new { title = "改", authors = Array.Empty<object>(), copies = new[] { new { kind = "paper" } } }), (HttpMethod.Delete, $"/api/books/{book}", null),
+        }) Assert.Equal(HttpStatusCode.NotFound, await b.Status(method, url, body));
+        await b.Status(HttpMethod.Post, $"/api/books/{book}/split");
+        await b.Status(HttpMethod.Post, "/api/works/link", new { workIds = new[] { work, Id(mine, "workId") } });
+        Assert.Equal(before, (await a.Get($"/api/works/{work}")).GetRawText());
+    }
+
+    [Fact]
+    public async Task 自己的書排完再接群組的書而且分頁不會漏也不會重複()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        for (var i = 0; i < 5; i++) await a.Post("/api/books", new { title = $"甲{i}", kind = "paper" });
+        for (var i = 0; i < 4; i++) await b.Post("/api/books", new { title = $"乙{i}", kind = "paper", share = "open" });
+        var seen = new List<string>();
+        for (var offset = 0; offset < 12; offset += 3)
+        {
+            var page = await a.Get($"/api/books?owner=all&limit=3&offset={offset}");
+            Assert.Equal(9, page.GetProperty("total").GetInt64());
+            seen.AddRange(Titles(page));
+        }
+        Assert.Equal(9, seen.Distinct().Count());
+        Assert.Equal(9, seen.Count);
+        Assert.All(seen.Take(5), t => Assert.StartsWith("甲", t));
+    }
+
+    [Fact]
+    public async Task 書名的別名()
+    {
+        var a = await api.UserAsync();
+        var one = Id(await a.Post("/api/books", Book("魔戒")), "workId");
+        var two = Id(await a.Post("/api/books", Book("魔戒首部曲")), "workId");
+        await Ok(a, $"/api/works/{one}/aliases", new { aliases = new[] { " 指環王 ", "指環王", "" } });
+        await Ok(a, $"/api/works/{two}/aliases", new { aliases = new[] { "The Lord of the Rings" } });
+        Assert.Equal(["魔戒"], Titles(await a.Get("/api/books?q=指環王")));
+        Assert.Equal(1, (await a.Get($"/api/works/{one}")).GetProperty("aliases").GetArrayLength());
+
+        // 連在一起後兩邊的別名都留著
+        await Ok(a, "/api/works/link", new { workIds = new[] { one, two } }, HttpMethod.Post);
+        var kept = Id((await a.Get("/api/books?q=lord of")).GetProperty("items")[0], "workId");
+        Assert.Equal(2, (await a.Get($"/api/works/{kept}")).GetProperty("aliases").GetArrayLength());
+        await Ok(a, $"/api/works/{kept}/aliases", new { aliases = Array.Empty<string>() });
+        Assert.Empty(Titles(await a.Get("/api/books?q=指環王")));
+    }
+
+    [Fact]
+    public async Task 合併時不會多開放()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        var open = Id(await a.Post("/api/books", new { title = "開放版", kind = "paper", share = "open" }), "workId");
+        var plain = Id(await a.Post("/api/books", new { title = "沒設定版", kind = "paper" }), "workId");
+        await Ok(a, "/api/works/link", new { workIds = new[] { open, plain } }, HttpMethod.Post);
+        Assert.Empty(await Peer(b, a));   // 沒設定的那本照預設是不開放
+
+        await a.Post("/api/books", new { title = "一", kind = "paper", series = "系列一" });
+        await a.Post("/api/books", new { title = "二", kind = "paper", series = "系列二" });
+        var list = await a.Get("/api/series");
+        var (s1, s2) = (Id(Named(list, "系列一"), "id"), Id(Named(list, "系列二"), "id"));
+        await Ok(a, $"/api/series/{s1}", new { name = "系列一", add = Array.Empty<Guid>(), remove = Array.Empty<Guid>(), share = "open" });
+        Assert.Equal(["一"], await Peer(b, a));
+        await Ok(a, "/api/series/merge", new { ids = new[] { s1, s2 }, name = "系列一" }, HttpMethod.Post);
+        Assert.Empty(await Peer(b, a));
     }
 
     [Fact]

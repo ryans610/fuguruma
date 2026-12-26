@@ -40,7 +40,7 @@ Local database and tests (run in PowerShell, because Git Bash rewrites paths suc
 ```powershell
 docker run -d --name fuguruma-db -e POSTGRES_PASSWORD=test -p 5432:5432 postgres:17-alpine
 docker cp db fuguruma-db:/db
-docker exec fuguruma-db sh -c "cd /db && psql -U postgres -v ON_ERROR_STOP=1 -q -f 001_init.sql -f 002_app_role.sql -f 003_reading_and_editions.sql -f 004_series_tree.sql -f 005_tags_and_series_merge.sql -f 006_main_series.sql -f 007_copy_note.sql -f tests/rls_and_search.sql"
+docker exec fuguruma-db sh -c "cd /db && psql -U postgres -v ON_ERROR_STOP=1 -q -f 001_init.sql -f 002_app_role.sql -f 003_reading_and_editions.sql -f 004_series_tree.sql -f 005_tags_and_series_merge.sql -f 006_main_series.sql -f 007_copy_note.sql -f 008_groups_and_sharing.sql -f tests/rls_and_search.sql"
 ```
 
 The test file rolls back at the end and leaves an empty schema. The API integration tests create and drop their own temporary database, but leave the `fuguruma_app` role behind. If they run first, `002` above fails because the role already exists. Local connection string for the API: `Host=localhost;Database=postgres;Username=fuguruma_app;Password=CHANGE_ME`. Always use `fuguruma_app`. Connecting as `postgres` bypasses RLS and hides isolation bugs.
@@ -64,8 +64,9 @@ design/                assets, exploration records, generator scripts
 
 - **Use Neon's direct host, never `-pooler`.** RLS depends on the session setting `app.user_id` (`TenantInterceptor`), which connection pooling breaks.
 - **Create the API's database role with SQL** (`002`). Roles created in the Neon console may bypass RLS.
-- **Never edit SQL files that have been applied to the production database** (currently `001` to `007`). Add `008_….sql` instead. Column changes must also be made in `Entities.cs`. Add new files to the test command in `deploy.yml` too. Deployment does not apply SQL automatically, so run it by hand.
+- **Never edit SQL files that have been applied to the production database** (currently `001` to `008`). Add `009_….sql` instead. Column changes must also be made in `Entities.cs`. Add new files to the test command in `deploy.yml` too. Deployment does not apply SQL automatically, so run it by hand.
 - **Every user data table needs `owner_id`, an RLS policy and an EF query filter.** Foreign keys must match on `owner_id` as well, because foreign key checks themselves are not subject to RLS.
+- **Other people's books are only read through the `security definer` functions in `008`.** They bypass RLS, so each one must check membership and sharing itself (`shared_works()`), be revoked from `public`, and never write another user's rows. Do not loosen the RLS policies instead.
 - **Never overwrite the author or publisher name printed on a book.** An alias is a "name → real entity" mapping, and removing it restores the original state.
 - **The health check must not touch the database.** Otherwise Neon never suspends and the free hours run out.
 - **Do not add resident background work** (Hangfire, timer polling). The container scales to zero. Schedules belong in GitHub Actions.

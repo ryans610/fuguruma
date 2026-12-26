@@ -8,6 +8,7 @@ import LoadingBar from './components/LoadingBar.vue'
 import SettingsPanel from './components/SettingsPanel.vue'
 import Wordmark from './components/Wordmark.vue'
 import { desk, size } from './layout'
+import { loadSharing } from './sharing'
 import { outdated } from './update'
 import { ready, updating } from './version'
 
@@ -22,6 +23,7 @@ async function load() {
   try {
     isAdmin.value = (await api.me()).isAdmin
     state.value = 'in'
+    loadSharing().catch(() => {})   // 讀不到時當作沒有群組，不影響自己的書
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) state.value = 'out'
     else { error.value = messageOf(e); state.value = 'error' }

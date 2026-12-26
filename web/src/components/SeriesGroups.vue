@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { api, messageOf, type Edit, type SeriesRow } from '../api'
+import { api, messageOf, toShare, type Edit, type SeriesRow, type Share } from '../api'
 import { flatten, labels } from '../seriesTree'
 import { onEnter } from '../keys'
+import { inGroup } from '../sharing'
 import { mayLeave } from '../unsaved'
 import DockHint from './DockHint.vue'
 import GroupEditor from './GroupEditor.vue'
 import NamePicker from './NamePicker.vue'
 import PickedNames from './PickedNames.vue'
 import SearchBox from './SearchBox.vue'
+import ShareSelect from './ShareSelect.vue'
 
 const all = ref<SeriesRow[]>([])
 const loaded = ref(false)
@@ -23,6 +25,7 @@ const parent = ref('')
 const dropped = reactive(new Set<string>())   // 要拿掉的別名
 const typed = reactive(new Set<string>())   // 新加的別名
 const alias = ref('')
+const share = ref<Share>('default')
 
 async function load() {
   try { all.value = await api.series(); loaded.value = true } catch (e) { error.value = messageOf(e) }
@@ -57,7 +60,7 @@ function merge() {
 }
 /** 最寬時清單和編輯畫面並排，勾選別的就收起編輯 */
 function tick(e: MouseEvent) { if (editing.value) { if (mayLeave()) editing.value = null; else e.preventDefault() } }
-function edit(s: SeriesRow) { if (!mayLeave()) return; dropped.clear(); typed.clear(); alias.value = ''; parent.value = s.parentId ?? ''; editing.value = s }
+function edit(s: SeriesRow) { if (!mayLeave()) return; dropped.clear(); typed.clear(); alias.value = ''; parent.value = s.parentId ?? ''; share.value = toShare(s.shared); editing.value = s }
 const members = computed(() => (editing.value ? childrenOf(editing.value.id) : []))
 /** 不能選自己和底下的當上層，也不能把自己的上層加進來，否則會繞成一圈 */
 const parents = computed(() => { const s = editing.value; if (!s) return []; const no = new Set([s.id, ...below(s.id).map((x) => x.id)]); const mains = new Set(all.value.filter((x) => x.isMain).map((x) => x.name)); return all.value.filter((x) => !no.has(x.id) && (x.isMain || !mains.has(x.name))) })
@@ -69,7 +72,7 @@ const candidates = computed(() => {
 function addAlias() { const a = alias.value.trim(); if (a && !editing.value!.aliases.includes(a)) typed.add(a); alias.value = '' }
 function save({ name, add, remove }: Edit) {
   addAlias()   // 打好但忘了按加入的也算
-  return api.editSeries(editing.value!.id, { name, add, remove, parentId: parent.value || null, addAliases: [...typed], removeAliases: [...dropped] })
+  return api.editSeries(editing.value!.id, { name, add, remove, parentId: parent.value || null, addAliases: [...typed], removeAliases: [...dropped], share: share.value })
 }
 function remove(s: SeriesRow) { if (confirm(`刪除「${s.name}」？這個系列沒有書。`)) act(() => api.deleteSeries(s.id)).then(() => { if (!error.value) editing.value = null }) }
 </script>
@@ -79,7 +82,7 @@ function remove(s: SeriesRow) { if (confirm(`刪除「${s.name}」？這個系�
   <p v-if="error" role="alert">{{ error }}</p>
   <section v-if="tree.length">
     <h2>主系列</h2>
-    <ul class="plain entries">
+    <ul class="plain entries nested">
       <li v-for="{ s, depth } in tree" :key="s.id" :style="{ paddingInlineStart: `${Math.min(depth, 6) * 1.25}rem` }">
         <button :aria-current="editing?.id === s.id ? 'true' : undefined" @click="edit(s)"><strong v-if="!depth">{{ s.name }}</strong><span v-else>{{ s.name }}</span><span class="sub">{{ s.count }} 本</span></button>
       </li>
@@ -90,7 +93,7 @@ function remove(s: SeriesRow) { if (confirm(`刪除「${s.name}」？這個系�
     <SearchBox v-model="filter" label="找系列" />
     <ul class="plain checks">
       <li v-for="s in shown" :key="s.id">
-        <label><input type="checkbox" :checked="picked.has(s.id)" @click="tick" @change="toggle(s)" /><span>{{ s.name }}</span><span v-if="s.isMain" class="sub">主系列</span><span v-if="upper(s)" class="sub">→ {{ upper(s) }}</span><span v-if="!s.count" class="sub">沒有書</span><span v-if="s.aliases.length" class="sub">別名：{{ s.aliases.join('、') }}</span></label>
+        <label><input type="checkbox" :checked="picked.has(s.id)" @click="tick" @change="toggle(s)" /><span>{{ s.name }}</span><span v-if="s.isMain" class="sub">主系列</span><span v-if="upper(s)" class="sub">→ {{ upper(s) }}</span><span v-if="!s.count" class="sub">沒有書</span><span v-if="inGroup && typeof s.shared === 'boolean'" class="sub">{{ s.shared ? '開放' : '不開放' }}</span><span v-if="s.aliases.length" class="sub">別名：{{ s.aliases.join('、') }}</span></label>
         <button class="quiet" :aria-label="`編輯 ${label(s)}`" @click="edit(s)">編輯</button>
       </li>
     </ul>
@@ -110,9 +113,10 @@ function remove(s: SeriesRow) { if (confirm(`刪除「${s.name}」？這個系�
     </div>
   </form>
   <DockHint v-else-if="!editing"><p>勾選系列來設定主系列或合併，或點一個系列來編輯。</p></DockHint>
-  <GroupEditor v-if="editing" :key="editing.id" :touched="parent !== (editing.parentId ?? '') || dropped.size > 0 || typed.size > 0 || !!alias.trim()" title="編輯系列" :name="editing.name" name-label="系列名稱" :members="members" member-label="底下的系列" :candidates="candidates" :save="save"
+  <GroupEditor v-if="editing" :key="editing.id" :touched="parent !== (editing.parentId ?? '') || dropped.size > 0 || typed.size > 0 || !!alias.trim() || share !== toShare(editing.shared)" title="編輯系列" :name="editing.name" name-label="系列名稱" :members="members" member-label="底下的系列" :candidates="candidates" :save="save"
     @close="editing = null" @saved="editing = null; load()">
     <label>上層系列<select v-model="parent"><option value="">沒有</option><option v-for="p in parents" :key="p.id" :value="p.id">{{ p.name }}</option></select></label>
+    <ShareSelect v-if="inGroup" v-model="share" hint="以後加進這個系列的書也算，底下沒有另外設定的系列也一樣。單獨設定過的書照書的設定，作者或出版社設成不開放的書不會開放。" />
     <section>
       <h2>別名</h2>
       <p class="hint">合併進來的名稱也在這裡。用別名搜尋得到，匯入或新增書時遇到這些名稱，會歸到這個系列。</p>

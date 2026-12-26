@@ -8,14 +8,14 @@ namespace Fuguruma.Api.Endpoints;
 
 public sealed record AuthorInput(string Name, string? Role);
 public sealed record BookInput(string? Isbn, string Title, AuthorInput[]? Authors, string? Publisher, string? Series, decimal? SeriesNo,
-    string? PubDate, string? CoverUrl, string? Note, string Kind, string? Platform, string? Location, string? Status, string[]? Tags, string? CopyNote);
+    string? PubDate, string? CoverUrl, string? Note, string Kind, string? Platform, string? Location, string? Status, string[]? Tags, string? CopyNote, string? Share);
 /// <summary>Id 是現有的持有版本；沒有就新增，沒列出來的就刪除。Note 是 null 表示不變，還沒更新的前端不會送這一欄。</summary>
 public sealed record CopyInput(Guid? Id, string Kind, string? Platform, string? Location, string? Note);
 public sealed record BookEdit(string? Isbn, string? Title, AuthorInput[]? Authors, string? Publisher, string? Series, decimal? SeriesNo,
     string? PubDate, string? Note, CopyInput[]? Copies);
 
 /// <summary>search_books 的一列：一個作品，底下的版本放在 Editions（JSON）。</summary>
-public sealed class BookRow
+public class BookRow
 {
     public Guid WorkId { get; set; }
     public string Status { get; set; } = "";
@@ -31,6 +31,13 @@ public sealed class BookRow
     public string[] Tags { get; set; } = [];
 }
 
+/// <summary>search_shared_books 的一列：群組成員開放的作品。</summary>
+public sealed class SharedBookRow : BookRow
+{
+    public Guid OwnerId { get; set; }
+    public string OwnerName { get; set; } = "";
+}
+
 public static class BookEndpoints
 {
     public static void MapBooks(this RouteGroupBuilder api)
@@ -40,17 +47,46 @@ public static class BookEndpoints
             if (!Isbn.TryNormalize(isbn, out var n)) return Results.Problem("ISBN 格式不正確", statusCode: 400);
             var owned = await db.Books.Where(b => b.Isbn == n).Select(b => new { b.Id, b.Title }).FirstOrDefaultAsync(ct);
             var ownedKinds = owned is null ? [] : await db.Copies.Where(c => c.BookId == owned.Id).Select(c => c.Kind).Distinct().ToListAsync(ct);
-            return Results.Ok(new { isbn = n.ToString(), owned, ownedKinds, info = await lookup.FindAsync(n, ct) });
+            var peers = await db.Database.SqlQuery<string>($"""select o as "Value" from shared_owners({n}) o""").ToListAsync(ct);
+            return Results.Ok(new { isbn = n.ToString(), owned, ownedKinds, peers, info = await lookup.FindAsync(n, ct) });
         });
 
-        api.MapGet("/books", async (string? q, Guid? person, Guid? publisher, Guid? group, Guid? series, bool? direct, string? kind, string? status, string? tag, int? limit, int? offset, AppDb db, CancellationToken ct) =>
+        api.MapGet("/books", async (string? q, Guid? person, Guid? publisher, Guid? group, Guid? series, bool? direct, string? kind, string? status, string? tag, string? owner, int? limit, int? offset, AppDb db, CancellationToken ct) =>
         {
-            var rows = await db.Database.SqlQuery<BookRow>(
-                $"""select * from search_books({q ?? ""}::text, {person}::uuid, {publisher}::uuid, {group}::uuid, {series}::uuid, {kind}::text, {status}::text, {limit ?? 50}, {offset ?? 0}, {direct ?? false}, {tag}::text)""").ToListAsync(ct);
+            // owner：沒有給就只有自己的，all 是自己的再接群組的，也可以是某個成員
+            if (owner is { Length: > 0 } and not "all" && !Guid.TryParse(owner, out _)) return Results.Problem("找不到這個成員", statusCode: 400);
+            Guid? peer = Guid.TryParse(owner, out var g) ? g : null;
+            var (take, skip) = (Math.Clamp(limit ?? 50, 1, 200), Math.Max(offset ?? 0, 0));
+            Task<List<BookRow>> Own(int take, int skip) => db.Database.SqlQuery<BookRow>(
+                $"""select * from search_books({q ?? ""}::text, {person}::uuid, {publisher}::uuid, {group}::uuid, {series}::uuid, {kind}::text, {status}::text, {take}, {skip}, {direct ?? false}, {tag}::text)""").ToListAsync(ct);
+            Task<List<SharedBookRow>> Shared(int take, int skip) => db.Database.SqlQuery<SharedBookRow>(
+                $"""select * from search_shared_books({q ?? ""}::text, {peer}::uuid, {person}::uuid, {publisher}::uuid, {group}::uuid, {kind}::text, {status}::text, {tag}::text, {take}, {skip})""").ToListAsync(ct);
+            // 總數寫在每一列上，這一頁剛好沒有資料時要另外問
+            static async Task<long> TotalAsync<T>(List<T> rows, int skip, Func<int, int, Task<List<T>>> query) where T : BookRow =>
+                rows.Count > 0 ? rows[0].Total : skip > 0 && await query(1, 0) is [var first] ? first.Total : 0;
+
+            List<BookRow> rows = [];
+            long total = 0;
+            if (peer is null)
+            {
+                rows = await Own(take, skip);
+                total = await TotalAsync(rows, skip, Own);
+            }
+            if ((peer is not null || owner == "all") && series is null)   // 系列是各人自己的，用系列篩選時沒有別人的書
+            {
+                var from = (int)Math.Max(skip - total, 0);
+                var shared = await Shared(Math.Max(take - rows.Count, 1), from);
+                total += await TotalAsync(shared, from, Shared);
+                rows.AddRange(shared.Take(take - rows.Count));
+            }
             return Results.Ok(new
             {
-                total = rows.Count > 0 ? rows[0].Total : 0,
-                items = rows.Select(r => new { r.WorkId, r.Status, r.FinishedOn, r.Title, r.Authors, r.Series, r.SeriesNo, r.CoverUrl, r.Kinds, r.Tags, editions = JsonSerializer.Deserialize<JsonElement>(r.Editions) }),
+                total,
+                items = rows.Select(r => new
+                {
+                    r.WorkId, r.Status, r.FinishedOn, r.Title, r.Authors, r.Series, r.SeriesNo, r.CoverUrl, r.Kinds, r.Tags, editions = JsonSerializer.Deserialize<JsonElement>(r.Editions),
+                    owner = r is SharedBookRow s ? new { id = s.OwnerId, name = s.OwnerName } : null,
+                }),
             });
         });
 
@@ -60,6 +96,7 @@ public static class BookEndpoints
             if (r.Status is not (null or "unread" or "reading" or "finished")) return Results.Problem("閱讀狀態不正確", statusCode: 400);
             if (string.IsNullOrWhiteSpace(r.Title)) return Results.Problem("書名不能空白", statusCode: 400);
             if (!WorkEndpoints.TryTags(r.Tags, out var tags)) return WorkEndpoints.TagTooLong();
+            if (!SharingEndpoints.TryShare(r.Share, out var share)) return SharingEndpoints.Invalid();
             long? isbn = null;
             if (!string.IsNullOrWhiteSpace(r.Isbn))
             {
@@ -72,7 +109,7 @@ public static class BookEndpoints
             var isNew = book is null;
             if (book is null)
             {
-                var work = new Work();
+                var work = new Work { Shared = share };
                 WorkEndpoints.SetStatus(work, r.Status ?? "unread");
                 db.Works.Add(work);
                 db.WorkTags.AddRange(tags.Select(t => new WorkTag { WorkId = work.Id, Name = t }));

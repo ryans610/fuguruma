@@ -50,7 +50,7 @@ const detail = (book: string) => router[route.query.book ? 'replace' : 'push']({
 <template>
   <ul class="shelf" :class="{ covers }">
     <li v-for="w in works" :key="w.workId" :style="{ '--spine': spine(w.series ?? w.authors ?? w.title) }">
-      <button class="book work" :aria-expanded="inline ? open === w.workId : undefined" :aria-current="!inline && route.query.book === w.workId ? 'true' : undefined" :disabled="linking?.workId === w.workId" @click="tap(w)">
+      <button class="book work" :aria-expanded="inline ? open === w.workId : undefined" :aria-current="!inline && route.query.book === w.workId ? 'true' : undefined" :disabled="!!linking && (linking.workId === w.workId || !!w.owner)" @click="tap(w)">
         <template v-if="covers">
           <img v-if="w.coverUrl && !broken.has(w.coverUrl)" class="art" :src="w.coverUrl" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" @error="broken.add(w.coverUrl)" />
           <span v-else class="art plain-art" aria-hidden="true">{{ w.title }}</span>
@@ -59,10 +59,11 @@ const detail = (book: string) => router[route.query.book ? 'replace' : 'push']({
         <span v-if="w.authors" class="sub">{{ w.authors }}</span>
         <span v-if="place(w)" class="sub">{{ place(w) }}</span>
         <span v-if="w.tags.length" class="sub">{{ w.tags.map((t) => `#${t}`).join(' ') }}</span>
-        <span class="side"><span class="state" :class="w.status">{{ statusLabel[w.status] }}</span><span class="sub">{{ kinds(w) }}</span></span>
+        <span class="side"><span v-if="w.owner" class="owner">{{ w.owner.name }}</span><span class="state" :class="w.status">{{ statusLabel[w.status] }}</span><span class="sub">{{ kinds(w) }}</span></span>
       </button>
       <div v-if="inline && open === w.workId && !linking" class="detail">
-        <div class="segment three" role="radiogroup" aria-label="閱讀狀態">
+        <p v-if="w.owner" class="sub">{{ w.owner.name }}的書，只能看。</p>
+        <div v-else class="segment three" role="radiogroup" aria-label="閱讀狀態">
           <label v-for="(label, s) in statusLabel" :key="s"><input type="radio" :name="w.workId" :checked="w.status === s" @change="setStatus(w, s)" />{{ label }}</label>
         </div>
         <p v-if="w.finishedOn && w.status === 'finished'" class="sub">{{ w.finishedOn }} 讀完</p>
@@ -71,12 +72,12 @@ const detail = (book: string) => router[route.query.book ? 'replace' : 'push']({
             <strong v-if="w.editions.length > 1">{{ e.title }}</strong>
             <span>{{ copyText(e) }}</span>
             <span class="sub">{{ [e.publisher, e.groupName && groupLabel(e.groupName), e.pubDate, e.isbn && `ISBN ${e.isbn}`].filter(Boolean).join('・') }}</span>
-            <button v-if="w.editions.length > 1" class="quiet" @click="act(() => api.splitBook(e.id))">拆開</button>
+            <button v-if="w.editions.length > 1 && !w.owner" class="quiet" @click="act(() => api.splitBook(e.id))">拆開</button>
           </li>
         </ul>
         <div class="row wrap">
           <button @click="detail(w.workId)">詳細資料</button>
-          <button @click="linking = w">和另一個版本連在一起</button>
+          <button v-if="!w.owner" @click="linking = w">和另一個版本連在一起</button>
         </div>
       </div>
     </li>

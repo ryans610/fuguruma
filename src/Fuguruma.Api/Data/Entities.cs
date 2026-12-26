@@ -11,6 +11,8 @@ public sealed class AppUser
     public string? GoogleSub { get; set; }
     public string DisplayName { get; set; } = "";
     public bool IsAdmin { get; set; }
+    /// <summary>沒有個別設定的書要不要開放給群組。</summary>
+    public bool ShareDefault { get; set; }
 }
 
 public sealed class Person { public Guid Id { get; set; } = Guid.CreateVersion7(); public required string Name { get; set; } }
@@ -67,6 +69,8 @@ public sealed class Series : IOwned
     public Guid? ParentId { get; set; }
     /// <summary>主系列只用來分組，不直接放書。可以和一個系列同名，彼此沒有關聯。</summary>
     public bool IsMain { get; set; }
+    /// <summary>開放給群組。null 是沒設定，看上層系列。</summary>
+    public bool? Shared { get; set; }
 }
 
 /// <summary>合併掉的系列名稱，之後匯入或新增時會歸到合併後的系列。</summary>
@@ -85,6 +89,40 @@ public sealed class WorkTag : IOwned
     public required string Name { get; set; }
 }
 
+/// <summary>書名的別名。和標籤一樣跟著作品走。</summary>
+public sealed class WorkAlias : IOwned
+{
+    public Guid OwnerId { get; set; }
+    public Guid WorkId { get; set; }
+    public required string Name { get; set; }
+}
+
+/// <summary>這位作者的書要不要開放給群組。設在一個署名上，同一人的其他署名也算。</summary>
+public sealed class AuthorShare : IOwned
+{
+    public Guid OwnerId { get; set; }
+    public Guid AuthorNameId { get; set; }
+    public bool Shared { get; set; }
+}
+
+/// <summary>這家出版社的書要不要開放給群組。設在一個名稱上，同一家的其他名稱也算。</summary>
+public sealed class PublisherShare : IOwned
+{
+    public Guid OwnerId { get; set; }
+    public Guid PublisherNameId { get; set; }
+    public bool Shared { get; set; }
+}
+
+/// <summary>自己上傳的封面。SourceUrl 是上傳前的封面網址，移除時換回去。</summary>
+public sealed class BookCover : IOwned
+{
+    public Guid OwnerId { get; set; }
+    public Guid BookId { get; set; }
+    public required string Type { get; set; }
+    public required byte[] Image { get; set; }
+    public string? SourceUrl { get; set; }
+}
+
 /// <summary>同一本書的不同版本共用一個 Work，閱讀狀態記在這裡。</summary>
 public sealed class Work : IOwned
 {
@@ -92,6 +130,8 @@ public sealed class Work : IOwned
     public Guid OwnerId { get; set; }
     public string Status { get; set; } = "unread";
     public DateOnly? FinishedOn { get; set; }
+    /// <summary>開放給群組。null 是沒設定，看系列、作者和使用者預設，算法在 008 的 work_sharing。</summary>
+    public bool? Shared { get; set; }
 }
 
 public sealed class Book : IOwned

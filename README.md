@@ -35,11 +35,22 @@ cd web && npm ci && npm run build
 
 ### 2. Neon
 
-Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sql`, `db/002_app_role.sql` (replace the password in it first, and do not commit that change), `db/003_reading_and_editions.sql`, `db/004_series_tree.sql`, `db/005_tags_and_series_merge.sql`, `db/006_main_series.sql` and `db/007_copy_note.sql`, in that order. Then add yourself to the allowlist:
+Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sql`, `db/002_app_role.sql` (replace the password in it first, and do not commit that change), `db/003_reading_and_editions.sql`, `db/004_series_tree.sql`, `db/005_tags_and_series_merge.sql`, `db/006_main_series.sql`, `db/007_copy_note.sql` and `db/008_groups_and_sharing.sql`, in that order. Then add yourself to the allowlist:
 
 ```sql
 insert into app_user (email, is_admin) values ('<your Gmail, lowercase>', true);
 -- Family and friends: insert into app_user (email) values ('<their Gmail, lowercase>');
+```
+
+To let people see each other's books, put them in a group. One person can be in several groups. Nothing is visible to the group until its owner opens it in the app: everything by default (設定), or by series, author or single book.
+
+```sql
+insert into user_group (name) values ('<group name>');
+insert into user_group_member (group_id, user_id)
+  select g.id, u.id from user_group g, app_user u where g.name = '<group name>' and u.email in ('<Gmail>', '<Gmail>');
+-- Take someone out, effective immediately:
+delete from user_group_member where group_id = (select id from user_group where name = '<group name>')
+  and user_id = (select id from app_user where email = '<Gmail>');
 ```
 
 This is the connection string for the API. Use the **direct** host, without `-pooler` in its name. Otherwise data isolation breaks:

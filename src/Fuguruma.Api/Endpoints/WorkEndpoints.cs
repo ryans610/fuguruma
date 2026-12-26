@@ -7,6 +7,8 @@ namespace Fuguruma.Api.Endpoints;
 
 public sealed record StatusInput(string Status, DateOnly? FinishedOn);
 public sealed record TagsInput(string[]? Tags);
+public sealed record AliasesInput(string[]? Aliases);
+public sealed record TitleInput(string? Alias);
 /// <summary>NewName 和現有的標籤相同就合併；是空的就刪除標籤。</summary>
 public sealed record RenameTagInput(string? Name, string? NewName);
 public sealed record LinkWorksInput(Guid[] WorkIds);
@@ -41,7 +43,7 @@ public static class WorkEndpoints
     public static void MapWorks(this RouteGroupBuilder api)
     {
         api.MapGet("/works/{id:guid}", async (Guid id, AppDb db, CancellationToken ct) =>
-            (await db.Database.SqlQuery<string>($"select d as \"Value\" from work_detail({id}) d where d is not null").ToListAsync(ct)) is [var json]
+            (await db.Database.SqlQuery<string>($"select d as \"Value\" from (select coalesce(work_detail({id}), shared_work_detail({id})) as d) x where d is not null").ToListAsync(ct)) is [var json]
                 ? Results.Text(json, "application/json") : Results.NotFound());
 
         api.MapPut("/works/{id:guid}/status", async (Guid id, StatusInput r, AppDb db, CancellationToken ct) =>
@@ -61,6 +63,32 @@ public static class WorkEndpoints
             var old = await db.WorkTags.Where(t => t.WorkId == id).ToListAsync(ct);
             db.WorkTags.RemoveRange(old.Where(o => !tags.Contains(o.Name)));
             db.WorkTags.AddRange(tags.Where(t => old.All(o => o.Name != t)).Select(t => new WorkTag { WorkId = id, Name = t }));
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        api.MapPut("/works/{id:guid}/aliases", async (Guid id, AliasesInput r, AppDb db, CancellationToken ct) =>
+        {
+            var names = (r.Aliases ?? []).Select(a => a.Trim()).Where(a => a != "").Distinct().ToList();
+            if (!await db.Works.AnyAsync(w => w.Id == id, ct)) return Results.NotFound();
+            var old = await db.WorkAliases.Where(a => a.WorkId == id).ToListAsync(ct);
+            db.WorkAliases.RemoveRange(old.Where(o => !names.Contains(o.Name)));
+            db.WorkAliases.AddRange(names.Where(n => old.All(o => o.Name != n)).Select(n => new WorkAlias { WorkId = id, Name = n }));
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        // 別名和書名交換。書名每個版本各自記，換的是清單上顯示的那個，其他版本原本就相同的一起換
+        api.MapPost("/works/{id:guid}/title", async (Guid id, TitleInput r, AppDb db, CancellationToken ct) =>
+        {
+            var alias = await db.WorkAliases.FirstOrDefaultAsync(a => a.WorkId == id && a.Name == r.Alias, ct);
+            if (alias is null) return Results.NotFound();
+            // 順序和 search_books 的代表版本相同
+            var title = (await db.Database.SqlQuery<string>($"select title as \"Value\" from book where work_id = {id} order by series_id is null, created_at, id").ToListAsync(ct))[0];
+            var books = await db.Books.Where(b => b.WorkId == id && b.Title == title).ToListAsync(ct);
+            foreach (var b in books) b.Title = alias.Name;
+            db.WorkAliases.Remove(alias);
+            if (title != alias.Name && !await db.WorkAliases.AnyAsync(a => a.WorkId == id && a.Name == title, ct)) db.WorkAliases.Add(new WorkAlias { WorkId = id, Name = title });
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });

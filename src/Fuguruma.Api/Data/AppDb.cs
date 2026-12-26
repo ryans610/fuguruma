@@ -22,6 +22,10 @@ public sealed partial class AppDb(DbContextOptions<AppDb> options, ICurrentUser 
     public DbSet<Series> Series => Set<Series>();
     public DbSet<SeriesAlias> SeriesAliases => Set<SeriesAlias>();
     public DbSet<WorkTag> WorkTags => Set<WorkTag>();
+    public DbSet<WorkAlias> WorkAliases => Set<WorkAlias>();
+    public DbSet<AuthorShare> AuthorShares => Set<AuthorShare>();
+    public DbSet<PublisherShare> PublisherShares => Set<PublisherShare>();
+    public DbSet<BookCover> BookCovers => Set<BookCover>();
     public DbSet<Work> Works => Set<Work>();
     public DbSet<Book> Books => Set<Book>();
     public DbSet<BookAuthor> BookAuthors => Set<BookAuthor>();
@@ -35,6 +39,10 @@ public sealed partial class AppDb(DbContextOptions<AppDb> options, ICurrentUser 
         b.Entity<BookAuthor>().HasKey(x => new { x.BookId, x.AuthorNameId, x.Role });
         b.Entity<SeriesAlias>().HasKey(x => new { x.OwnerId, x.Name });
         b.Entity<WorkTag>().HasKey(x => new { x.WorkId, x.Name });
+        b.Entity<WorkAlias>().HasKey(x => new { x.WorkId, x.Name });
+        b.Entity<AuthorShare>().HasKey(x => new { x.OwnerId, x.AuthorNameId });
+        b.Entity<PublisherShare>().HasKey(x => new { x.OwnerId, x.PublisherNameId });
+        b.Entity<BookCover>().HasKey(x => x.BookId);
         b.Entity<LookupCache>().HasKey(x => x.Isbn);
         b.Entity<LookupCache>().Property(x => x.Isbn).ValueGeneratedNever();
         b.Entity<LookupCache>().Property(x => x.Payload).HasColumnType("jsonb");
@@ -43,6 +51,10 @@ public sealed partial class AppDb(DbContextOptions<AppDb> options, ICurrentUser 
         b.Entity<Series>().HasQueryFilter(x => x.OwnerId == Owner);
         b.Entity<SeriesAlias>().HasQueryFilter(x => x.OwnerId == Owner);
         b.Entity<WorkTag>().HasQueryFilter(x => x.OwnerId == Owner);
+        b.Entity<WorkAlias>().HasQueryFilter(x => x.OwnerId == Owner);
+        b.Entity<AuthorShare>().HasQueryFilter(x => x.OwnerId == Owner);
+        b.Entity<PublisherShare>().HasQueryFilter(x => x.OwnerId == Owner);
+        b.Entity<BookCover>().HasQueryFilter(x => x.OwnerId == Owner);
         b.Entity<Work>().HasQueryFilter(x => x.OwnerId == Owner);
         b.Entity<Book>().HasQueryFilter(x => x.OwnerId == Owner);
         b.Entity<BookAuthor>().HasQueryFilter(x => x.OwnerId == Owner);

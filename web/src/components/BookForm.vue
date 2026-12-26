@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { api, cleanTag, messageOf, platforms, statusLabel, type BookInfo, type Kind, type Status, type Suggestion } from '../api'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import { api, cleanTag, messageOf, platforms, statusLabel, type BookInfo, type Kind, type Share, type Status, type Suggestion } from '../api'
+import { inGroup, sharing } from '../sharing'
 import BookFields from './BookFields.vue'
+import CoverInput from './CoverInput.vue'
+import ShareSelect from './ShareSelect.vue'
 import TagEditor from './TagEditor.vue'
 
-const props = defineProps<{ isbn: string; info: BookInfo | null; ownedKinds: Kind[]; ownedTitle?: string }>()
-const emit = defineEmits<{ saved: [title: string, workId: string, similar: Suggestion[]]; cancel: [] }>()
+const props = defineProps<{ isbn: string; info: BookInfo | null; ownedKinds: Kind[]; ownedTitle?: string; peers?: string[] }>()
+const emit = defineEmits<{ saved: [title: string, workId: string, similar: Suggestion[], warning: string]; cancel: [] }>()
 
 // 記住上次的位置與平台，連續掃同一櫃的書時不用重填
 const memory = (() => { try { return JSON.parse(localStorage.getItem('last-copy') ?? '{}') } catch { return {} } })()
@@ -18,9 +21,13 @@ const f = ref({
   pubDate: props.info?.pubDate ?? '',
   kind: (props.ownedKinds.includes('paper') ? 'ebook' : memory.kind ?? 'paper') as Kind,
   platform: memory.platform ?? '', location: memory.location ?? '', copyNote: '',
-  status: 'unread' as Status,
+  status: 'unread' as Status, share: 'default' as Share,
 })
 const tags = ref<string[]>([])
+/** 自己選的封面，書存好後才上傳 */
+const cover = ref<Blob | null>(null)
+const preview = computed<string | null | undefined>((old) => { if (old?.startsWith('blob:')) URL.revokeObjectURL(old); return cover.value ? URL.createObjectURL(cover.value) : props.info?.coverUrl })
+onBeforeUnmount(() => { cover.value = null; void preview.value })
 const tagText = ref('')
 const busy = ref(false)
 const error = ref('')
@@ -34,7 +41,9 @@ async function save() {
     const r = await api.addBook({ ...b, tags: [...new Set([...tags.value, cleanTag(tagText.value)])].filter(Boolean), authors: b.authors.filter((a) => a.name.trim()), seriesNo: no, coverUrl: props.info?.coverUrl ?? null,
       platform: b.kind === 'ebook' ? b.platform : '', location: b.kind === 'paper' ? b.location : '' })
     try { localStorage.setItem('last-copy', JSON.stringify({ kind: b.kind, platform: b.platform, location: b.location })) } catch { /* 無痕模式 */ }
-    emit('saved', b.title, r.workId, r.similar)
+    // 書已經存好了，封面失敗不能讓人再按一次儲存
+    const warning = cover.value ? await api.uploadCover(r.id, cover.value).then(() => '', (e) => `書已加入，但封面沒有上傳：${messageOf(e)}。可以在詳細資料再試一次。`) : ''
+    emit('saved', b.title, r.workId, r.similar, warning)
   } catch (e) { error.value = messageOf(e) } finally { busy.value = false }
 }
 </script>
@@ -43,11 +52,16 @@ async function save() {
   <form class="card" @submit.prevent="save">
     <p v-if="ownedTitle" class="notice">你已經有這本的{{ ownedKinds.map((k) => (k === 'paper' ? '紙本' : '電子書')).join('和') }}。儲存會再加一個版本。</p>
     <p v-else-if="isbn && !info" class="notice">各個來源都查不到這本書，請自己填寫。</p>
+    <p v-if="peers?.length" class="notice">{{ peers.join('、') }}也有這本。</p>
     <div class="head">
-      <img v-if="info?.coverUrl" :src="info.coverUrl" alt="" width="64" />
+      <img v-if="preview" :src="preview" alt="" width="64" />
       <label class="grow">書名<input v-model="f.title" required :readonly="!!ownedTitle" /></label>
     </div>
 
+    <div v-if="!ownedTitle" class="row wrap">
+      <CoverInput :label="preview ? '換封面' : '上傳封面'" :disabled="busy" @pick="cover = $event; error = ''" @error="error = $event" />
+      <button v-if="cover" type="button" class="quiet" :disabled="busy" @click="cover = null">不用這張</button>
+    </div>
     <BookFields v-if="!ownedTitle" v-model="f" :isbn-locked="!!isbn" :hints="info?.series" />
 
     <div class="segment" role="radiogroup" aria-label="版本">
@@ -64,6 +78,7 @@ async function save() {
     </div>
 
     <TagEditor v-if="!ownedTitle" v-model:text="tagText" :tags="tags" :busy="busy" @change="tags = $event" />
+    <ShareSelect v-if="inGroup && !ownedTitle" v-model="f.share" :hint="`沒有設定時，照系列、作者或出版社的設定，再來是你的預設（${sharing.shared ? '開放' : '不開放'}）。`" />
 
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="info" class="source">資料來源：{{ info.source }}</p>
