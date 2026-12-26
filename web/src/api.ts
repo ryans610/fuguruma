@@ -10,13 +10,14 @@ export type Status = 'unread' | 'reading' | 'finished'
 export const statusLabel: Record<Status, string> = { unread: '尚未閱讀', reading: '閱讀中', finished: '已閱讀' }
 export interface Edition {
   id: string; title: string; isbn: string | null; pubDate: string; publisher: string | null; publisherCanonical: string | null; groupName: string | null
-  copies: { kind: Kind; platform: string; location: string }[]
+  copies: { kind: Kind; platform: string; location: string; note?: string }[]
 }
 export interface WorkRow {
   workId: string; status: Status; finishedOn: string | null; title: string; authors: string | null; series: string | null; seriesNo: number | null
   coverUrl: string | null; kinds: string | null; tags: string[]; editions: Edition[]
 }
-export interface CopyDetail { id?: string; kind: Kind; platform: string; location: string }
+/** note 是這一本自己的說明；EditionDetail.note 是同一個 ISBN 共用的 */
+export interface CopyDetail { id?: string; kind: Kind; platform: string; location: string; note: string }
 export interface EditionDetail extends Omit<Edition, 'copies'> {
   copies: CopyDetail[]
   coverUrl: string | null; note: string; seriesNo: number | null
@@ -38,7 +39,7 @@ export interface ImportItem { externalId: string; title: string; type: string; s
 export interface ImportResult { added: number; attached: number; updated: number; unchanged: number }
 export interface BookInput {
   isbn: string; title: string; authors: Credit[]; publisher: string; series: string; seriesNo: number | null
-  pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status; tags: string[]
+  pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status; tags: string[]; copyNote: string
 }
 export interface Named { id: string; name: string }
 /** count 包含底下各層。aliases 是合併進來的舊名稱 */

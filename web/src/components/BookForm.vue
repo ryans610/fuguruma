@@ -17,7 +17,7 @@ const f = ref({
   series: '', seriesNo: '' as string | number,
   pubDate: props.info?.pubDate ?? '',
   kind: (props.ownedKinds.includes('paper') ? 'ebook' : memory.kind ?? 'paper') as Kind,
-  platform: memory.platform ?? '', location: memory.location ?? '',
+  platform: memory.platform ?? '', location: memory.location ?? '', copyNote: '',
   status: 'unread' as Status,
 })
 const tags = ref<string[]>([])
@@ -56,6 +56,7 @@ async function save() {
     </div>
     <label v-if="f.kind === 'paper'">放在哪裡<input v-model="f.location" placeholder="書房 A 櫃第 3 層" /></label>
     <label v-else>平台<input v-model="f.platform" list="platforms" placeholder="Readmoo 讀墨" /></label>
+    <label>這本的說明<input v-model="f.copyNote" placeholder="錯印版、簽名書" /></label>
     <datalist id="platforms"><option v-for="p in platforms" :key="p" :value="p" /></datalist>
 
     <div v-if="!ownedTitle" class="segment three" role="radiogroup" aria-label="閱讀狀態">

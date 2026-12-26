@@ -8,9 +8,9 @@ namespace Fuguruma.Api.Endpoints;
 
 public sealed record AuthorInput(string Name, string? Role);
 public sealed record BookInput(string? Isbn, string Title, AuthorInput[]? Authors, string? Publisher, string? Series, decimal? SeriesNo,
-    string? PubDate, string? CoverUrl, string? Note, string Kind, string? Platform, string? Location, string? Status, string[]? Tags);
-/// <summary>Id 是現有的持有版本；沒有就新增，沒列出來的就刪除。</summary>
-public sealed record CopyInput(Guid? Id, string Kind, string? Platform, string? Location);
+    string? PubDate, string? CoverUrl, string? Note, string Kind, string? Platform, string? Location, string? Status, string[]? Tags, string? CopyNote);
+/// <summary>Id 是現有的持有版本；沒有就新增，沒列出來的就刪除。Note 是 null 表示不變，還沒更新的前端不會送這一欄。</summary>
+public sealed record CopyInput(Guid? Id, string Kind, string? Platform, string? Location, string? Note);
 public sealed record BookEdit(string? Isbn, string? Title, AuthorInput[]? Authors, string? Publisher, string? Series, decimal? SeriesNo,
     string? PubDate, string? Note, CopyInput[]? Copies);
 
@@ -87,7 +87,7 @@ public static class BookEndpoints
                 db.Books.Add(book);
                 await SetAuthorsAsync(db, book.Id, r.Authors ?? [], ct);
             }
-            db.Copies.Add(new Copy { BookId = book.Id, Kind = r.Kind, Platform = r.Platform?.Trim() ?? "", Location = r.Location?.Trim() ?? "" });
+            db.Copies.Add(new Copy { BookId = book.Id, Kind = r.Kind, Platform = r.Platform?.Trim() ?? "", Location = r.Location?.Trim() ?? "", Note = r.CopyNote?.Trim() ?? "" });
             await db.SaveChangesAsync(ct);
             // 順便看看是不是已經有同一本書的其他版本
             var similar = isNew ? await WorkEndpoints.SuggestAsync(db, book.WorkId, ct) : [];
@@ -124,7 +124,7 @@ public static class BookEndpoints
             {
                 var copy = copies.FirstOrDefault(c => c.Id == w.Id);
                 if (copy is null) db.Copies.Add(copy = new Copy { BookId = id, Kind = w.Kind });
-                (copy.Kind, copy.Platform, copy.Location) = (w.Kind, w.Platform?.Trim() ?? "", w.Location?.Trim() ?? "");
+                (copy.Kind, copy.Platform, copy.Location, copy.Note) = (w.Kind, w.Platform?.Trim() ?? "", w.Location?.Trim() ?? "", w.Note?.Trim() ?? copy.Note);
             }
             await db.SaveChangesAsync(ct);
             return Results.NoContent();

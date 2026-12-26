@@ -125,6 +125,8 @@ public sealed class Copy : IOwned
     public Guid BookId { get; set; }
     public required string Kind { get; set; }
     public string Platform { get; set; } = "";
+    /// <summary>這一本自己的說明，例如錯印版。Book.Note 是同一個 ISBN 共用的。</summary>
+    public string Note { get; set; } = "";
     public string Location { get; set; } = "";
     public string? Source { get; set; }
     public string? ExternalId { get; set; }

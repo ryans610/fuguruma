@@ -335,6 +335,30 @@ public sealed class ApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task 每一本有自己的說明()
+    {
+        var u = await api.UserAsync();
+        var isbn = NewIsbn();
+        object New(string? note) => new { isbn, title = "指南", kind = "paper", location = "書房", copyNote = note };
+        var book = await u.Post("/api/books", New(" 錯印版：HANDDOOK "));
+        await u.Post("/api/books", New(null));   // 同一個 ISBN 的更正版
+        async Task<JsonElement[]> Copies() => [.. (await u.Get($"/api/works/{Id(book, "workId")}")).GetProperty("editions")[0].GetProperty("copies").EnumerateArray()];
+        async Task<string[]> Notes() => [.. (await Copies()).Select(c => c.GetProperty("note").GetString()!)];
+        Assert.Equal(["錯印版：HANDDOOK", ""], await Notes());
+
+        var found = Assert.Single((await u.Get("/api/books?q=handdook")).GetProperty("items").EnumerateArray());
+        Assert.Equal("錯印版：HANDDOOK", found.GetProperty("editions")[0].GetProperty("copies")[0].GetProperty("note").GetString());
+
+        var ids = (await Copies()).Select(c => Id(c, "id")).ToArray();
+        Task<HttpStatusCode> Edit(object first, object second) => u.Status(HttpMethod.Put, $"/api/books/{Id(book, "id")}", new { isbn, title = "指南", copies = new[] { first, second } });
+        // 還沒更新的前端不會送說明，要保留原本的
+        Assert.Equal(HttpStatusCode.NoContent, await Edit(new { id = ids[0], kind = "paper" }, new { id = ids[1], kind = "paper", note = "更正版" }));
+        Assert.Equal(["錯印版：HANDDOOK", "更正版"], await Notes());
+        Assert.Equal(HttpStatusCode.NoContent, await Edit(new { id = ids[0], kind = "paper", note = "" }, new { id = ids[1], kind = "paper" }));
+        Assert.Equal(["", "更正版"], await Notes());
+    }
+
+    [Fact]
     public async Task 自訂標籤()
     {
         var u = await api.UserAsync();

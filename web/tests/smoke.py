@@ -53,7 +53,7 @@ def fake_camera():
 # ── 假 API ──
 def edition(i, title, kind, where, publisher):
     return dict(id=i, title=title, isbn=ISBN, pubDate='2025/12', publisher=publisher, publisherCanonical=None, groupName='大集團',
-                copies=[dict(id='c' + i, kind=kind, platform=where if kind == 'ebook' else '', location=where if kind == 'paper' else '')])
+                copies=[dict(id='c' + i, kind=kind, platform=where if kind == 'ebook' else '', location=where if kind == 'paper' else '', note='簽名書' if i == 'b1' else '')])
 
 
 def work(i, title, authors, series, no, status, kinds, editions):
@@ -350,9 +350,10 @@ def test_app(browser, readmoo_file):
     g.fill(tag, '選字中'); g.locator(tag).dispatch_event('keydown', dict(key='Enter', isComposing=True)); ok('入庫：注音選字的 Enter 不會加標籤', g.input_value(tag) == '選字中')
     g.fill(tag, '待買續集'); g.click('.card [aria-label="拿掉標籤 散文"]')
     g.click('.card >> text=新增作者'); g.fill('.card [aria-label="第 2 位作者"]', '推薦的人'); g.select_option('.card [aria-label="第 2 位的職責"]', '推薦人')
-    g.locator('.card .tags').scroll_into_view_if_needed(); shot('2-新增標籤')
+    g.fill('.card label:has-text("這本的說明") input', '錯印版：封面印錯'); g.locator('.card .tags').scroll_into_view_if_needed(); shot('2-新增標籤')
     g.locator('.card').get_by_text('已閱讀').click(); g.click('text=加入藏書'); g.wait_for_selector('.suggest')
     ok('入庫：標籤和推薦人一起送出，還沒按加入的標籤也算', sent[-1][2]['tags'] == ['錯印版', '待買續集'] and sent[-1][2]['authors'][-1] == dict(name='推薦的人', role='推薦人'), sent[-1][2])
+    ok('入庫：這本的說明一起送出', sent[-1][2]['copyNote'] == '錯印版：封面印錯')
     ok('入庫：送出的資料', sent[-1][1] == '/books' and sent[-1][2]['status'] == 'finished' and sent[-1][2]['title'] == '山徑筆記' and (sent[-1][2]['series'], sent[-1][2]['seriesNo']) == ('山徑', 3))
     g.click('.suggest >> text=連在一起'); g.wait_for_selector('.suggest', state='detached')
     ok('入庫後連結版本', sent[-1][2] == dict(workIds=['w3', 'w9']))
@@ -378,12 +379,14 @@ def test_app(browser, readmoo_file):
     g.click('[aria-label="加上標籤 散文"]'); g.wait_for_timeout(200); ok('標籤：點用過的標籤就加上', sent[-1] == ('PUT', '/works/w1/tags', dict(tags=['科幻', '散文'])), sent[-1])
     g.fill('[aria-label=新標籤]', '想重看'); g.press('[aria-label=新標籤]', 'Enter'); g.wait_for_timeout(200); ok('標籤：輸入新標籤', sent[-1][2] == dict(tags=['科幻', '想重看']))
     g.click('[aria-label="拿掉標籤 科幻"]'); g.wait_for_timeout(200); ok('標籤：拿掉', sent[-1][2] == dict(tags=[]))
+    ok('詳細資料：顯示每一本的說明', '紙本・書房 A3・簽名書' in g.locator('.page .card >> nth=0').inner_text())
     g.click('.page .card >> nth=0 >> text=編輯'); g.wait_for_selector('.page .card form'); shot('13-編輯書')
     ok('編輯：帶出現有資料', [g.input_value(f'.page .card label:has-text("{n}") input') for n in ('書名', '出版社', '系列', '集數')] == ['星海的盡頭', '青空文化', '星海系列', '1'])
-    g.fill('.page .card label:has-text("書名") input', '改好的書名'); g.click('.page .card [aria-label="移除第 2 位"]'); g.fill('.page .card textarea', '簽名本'); g.click('.page .card >> text=再加一個'); g.fill('[aria-label="第 2 個放在哪裡"]', '老家')
+    g.fill('.page .card label:has-text("書名") input', '改好的書名'); g.click('.page .card [aria-label="移除第 2 位"]'); g.fill('.page .card textarea', '簽名本'); g.click('.page .card >> text=再加一個'); g.fill('[aria-label="第 2 個放在哪裡"]', '老家'); g.fill('[aria-label="第 2 個的說明"]', '錯印版')
+    g.locator('[aria-label="第 2 個的說明"]').scroll_into_view_if_needed(); shot('13-每一本的說明')
     g.click('.page .card .primary'); g.wait_for_selector('.page .card form', state='detached')
     ok('編輯：送出的資料', sent[-1] == ('PUT', '/books/b1', dict(title='改好的書名', authors=[dict(name='筆名甲', role='著')], publisher='青空文化', series='星海系列', seriesNo=1, isbn=ISBN, pubDate='2025/12', note='簽名本',
-       copies=[dict(id='cb1', kind='paper', platform='', location='書房 A3'), dict(kind='paper', platform='', location='老家')])), sent[-1])
+       copies=[dict(id='cb1', kind='paper', platform='', location='書房 A3', note='簽名書'), dict(kind='paper', platform='', location='老家', note='錯印版')])), sent[-1])
     g.go_back(); g.wait_for_selector('.page', state='detached'); ok('詳細資料：上一頁回到清單', g.locator('.shelf > li').count() == 3)
     g.click('.tabs >> text=閱讀中'); g.wait_for_timeout(400); g.click('.tabs >> text=全部'); g.wait_for_timeout(400)
     if not g.locator('.detail').count(): g.click('.book >> nth=0')

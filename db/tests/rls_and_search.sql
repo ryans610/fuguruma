@@ -192,6 +192,13 @@ select pg_temp.eq('A 不受 B 影響', (select person_id from author_name_effect
 select set_config('app.user_id', '', true);
 select pg_temp.eq('未登入', pg_temp.n(''), 0::bigint);
 
+-- 每一本的說明：找得到，別人看不到
+select set_config('app.user_id', '00000000-0000-0000-0000-00000000000a', true);
+update copy set note = '封面錯印 HANDDOOK' where id = (select c.id from copy c join book b on b.id = c.book_id where b.title = '第一集' limit 1);
+select pg_temp.eq('搜尋每一本的說明', pg_temp.n('handdook'), 1::bigint);
+select set_config('app.user_id', '00000000-0000-0000-0000-00000000000b', true);
+select pg_temp.eq('別人找不到我的說明', pg_temp.n('handdook'), 0::bigint);
+
 -- 刪書會一起刪作者關聯與持有版本；刪系列只清掉書的系列欄位
 select set_config('app.user_id', '00000000-0000-0000-0000-00000000000a', true);
 delete from book where title = '第二集';

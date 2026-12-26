@@ -19,7 +19,7 @@ const router = useRouter()
 
 const place = (w: WorkRow) => [w.series && [w.series, w.seriesNo].filter((x) => x !== null).join(' '), w.editions[0]?.publisherCanonical ?? w.editions[0]?.publisher].filter(Boolean).join('・')
 const kinds = (w: WorkRow) => (w.kinds ?? '').split(',').map((k) => (k === 'ebook' ? '電子' : k === 'paper' ? '紙本' : '')).filter(Boolean).join('・')
-const copyText = (e: Edition) => e.copies.map((c) => [c.kind === 'ebook' ? '電子書' : '紙本', c.platform || c.location].filter(Boolean).join(' ')).join('、')
+const copyText = (e: Edition) => e.copies.map((c) => [c.kind === 'ebook' ? '電子書' : '紙本', c.platform || c.location, c.note && `（${c.note}）`].filter(Boolean).join(' ')).join('、')
 
 async function act(work: () => Promise<unknown>) { try { await work(); emit('changed') } catch (e) { emit('error', messageOf(e)) } }
 async function setStatus(w: WorkRow, s: Status) {

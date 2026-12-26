@@ -87,7 +87,7 @@ function remove(e: EditionDetail) {
           <template v-if="e.pubDate"><dt>出版日</dt><dd>{{ e.pubDate }}</dd></template>
           <template v-if="e.isbn"><dt>ISBN</dt><dd>{{ e.isbn }}</dd></template>
           <dt>版本</dt>
-          <dd><span v-for="(c, i) in e.copies" :key="i">{{ [kind(c.kind), c.platform || c.location].filter(Boolean).join('・') }}</span></dd>
+          <dd><span v-for="(c, i) in e.copies" :key="i">{{ [kind(c.kind), c.platform || c.location, c.note].filter(Boolean).join('・') }}</span></dd>
           <template v-if="e.note"><dt>備註</dt><dd>{{ e.note }}</dd></template>
         </dl>
         <div class="row wrap">

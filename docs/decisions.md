@@ -190,7 +190,7 @@ book ─ book_author ─ author_name ─ person
   ├── publisher_name ─ publisher ─ publisher_group
   ├── series (+ series_no) ─ parent series, any depth
   ├── work (reading status) ─ work_tag
-  └── copy (paper/ebook, platform, location)
+  └── copy (paper/ebook, platform, location, note)
 ```
 
 - **Shared**: author and publisher names, mappings, groups and the ISBN lookup cache. **Separate for each user**: books, works, copies, series and personal overrides.
@@ -200,6 +200,7 @@ book ─ book_author ─ author_name ─ person
 - **Series form a tree** through `series.parent_id`. A book still belongs to one series. Filtering or searching a series includes everything below it. The API prevents cycles, and the recursive queries also stop if one exists. **A main series is its own row** (`series.is_main`) that only groups and holds no books. Its name is just a name: choosing the name of a series that is being grouped does the same as typing any other name, and both can be renamed, moved or merged separately. The unique key is therefore owner, name and `is_main`. Before `006`, the chosen series itself became the main series, so renaming one renamed both and it could not be moved out. A series with books that gets something put under it gets a main series with the same name, and a main series with nothing under it is deleted. A book whose series name matches only a main series goes into a new series of that name under it (`series_for`).
 - **Merging series is a real merge, unlike author and publisher aliases.** A series name is the user's own data, not something printed on the book. Main series merge with main series and ordinary series with ordinary series. The old names are kept in `series_alias`, so a later import or a new book with an old name goes to the merged series. Splitting it again means moving the books by hand.
 - **Tags belong to the work**, like reading status, so all editions share them. There is no tag table: a tag exists only while a book uses it.
+- **Each copy has its own note** (`copy.note`), for things true of one physical book only, such as a misprint or a signature. Tags cover all editions and `book.note` covers everything with the same ISBN, so neither can tell a misprint from a corrected copy. The copy note is searchable. An edit that leaves it out keeps the old value, because a cached older frontend does not send it.
 - **Editing a book updates its copies in place** instead of recreating them, so an imported copy keeps its Readmoo ID and is still recognized on the next import.
 - **Editing an alias sends only the changes, never the full member list.** The lists show only names from the user's own books, so a full list would remove names used only by others.
 - **A regular user can leave a shared mapping** by pointing the name at a person or publisher that stands for itself, because an override cannot be empty.

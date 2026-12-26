@@ -49,6 +49,8 @@ button:disabled { opacity: .55; }
 .row { display: flex; gap: .5rem; align-items: end; }
 .grow { flex: 1; }
 .row > select { width: auto; }
+.copy { display: grid; gap: .5rem; }
+.copy + .copy { border-top: 1px solid var(--line); padding-top: .75rem; }
 .row.wrap { flex-wrap: wrap; }
 .search { position: relative; min-width: 0; }
 .search input { padding-right: 2.75rem; appearance: none; }
