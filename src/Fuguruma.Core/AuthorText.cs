@@ -7,7 +7,7 @@ public sealed record Credit(string Name, string Role);
 /// <summary>拆解國圖的作者欄，例如「村上春樹著 ; 賴明珠譯」。只是預填，使用者可以在確認畫面修改。</summary>
 public static partial class AuthorText
 {
-    [GeneratedRegex(@"^(?<n>.{2,}?)(?<r>編著|主編|合著|原著|編譯|翻譯|繪圖|插畫|攝影|文\s*[.．·、]?\s*圖|著|作|譯|繪|編|撰)$")]
+    [GeneratedRegex(@"^(?<n>.{2,}?)(?<r>編著|主編|合著|原著|編譯|翻譯|繪圖|插畫|攝影|審訂|審定|文\s*[.．·、]?\s*圖|著|作|譯|繪|編|撰)$")]
     private static partial Regex RolePattern();
 
     [GeneratedRegex(@"^(?<n>.{2,})(?<r>文|圖)$")]
@@ -31,7 +31,7 @@ public static partial class AuthorText
             if (m.Success)
             {
                 names = m.Groups["n"].Value;
-                role = m.Groups["r"].Value is "作" or "著" or "撰" or "合著" or "原著" ? "著" : m.Groups["r"].Value;
+                role = m.Groups["r"].Value switch { "作" or "著" or "撰" or "合著" or "原著" => "著", "審定" => "審訂", var r => r };
             }
             // 西文姓名的逗號是「姓, 名」，不能拆
             var separators = Cjk().IsMatch(names) ? new[] { '、', ',', '，' } : ['、'];

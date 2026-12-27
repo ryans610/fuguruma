@@ -69,7 +69,7 @@ public static class WorkEndpoints
 
         api.MapPut("/works/{id:guid}/aliases", async (Guid id, AliasesInput r, AppDb db, CancellationToken ct) =>
         {
-            var names = (r.Aliases ?? []).Select(a => a.Trim()).Where(a => a != "").Distinct().ToList();
+            var names = AliasNames(r.Aliases);
             if (!await db.Works.AnyAsync(w => w.Id == id, ct)) return Results.NotFound();
             var old = await db.WorkAliases.Where(a => a.WorkId == id).ToListAsync(ct);
             db.WorkAliases.RemoveRange(old.Where(o => !names.Contains(o.Name)));
@@ -139,6 +139,7 @@ public static class WorkEndpoints
 
     /// <summary>有人習慣打 #，拿掉後才不會變成兩個標籤。</summary>
     private static string TagName(string? s) => (s ?? "").Trim().TrimStart('#', '＃').Trim();
+    public static List<string> AliasNames(string[]? input) => [.. (input ?? []).Select(a => a.Trim()).Where(a => a != "").Distinct()];
     public static IResult TagTooLong() => Results.Problem($"標籤最多 {MaxTag} 個字", statusCode: 400);
     public static bool TryTags(string[]? input, out List<string> tags)
     {

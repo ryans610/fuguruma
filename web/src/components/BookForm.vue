@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { api, cleanTag, messageOf, platforms, statusLabel, type BookInfo, type Kind, type Share, type Status, type Suggestion } from '../api'
 import { inGroup, sharing } from '../sharing'
+import AliasEditor from './AliasEditor.vue'
 import BookFields from './BookFields.vue'
 import CoverInput from './CoverInput.vue'
 import ShareSelect from './ShareSelect.vue'
@@ -24,6 +25,14 @@ const f = ref({
   status: 'unread' as Status, share: 'default' as Share,
 })
 const tags = ref<string[]>([])
+const aliases = ref<string[]>([])
+const aliasText = ref('')
+/** 還沒存，所以直接在表單上交換 */
+function swap(alias: string) {
+  const old = f.value.title.trim()
+  aliases.value = [...new Set(aliases.value.map((a) => (a === alias ? old : a)))].filter(Boolean)
+  f.value.title = alias
+}
 /** 自己選的封面，書存好後才上傳 */
 const cover = ref<Blob | null>(null)
 const preview = computed<string | null | undefined>((old) => { if (old?.startsWith('blob:')) URL.revokeObjectURL(old); return cover.value ? URL.createObjectURL(cover.value) : props.info?.coverUrl })
@@ -38,7 +47,7 @@ async function save() {
   error.value = ''
   try {
     const no = b.seriesNo === '' ? null : Number(b.seriesNo)
-    const r = await api.addBook({ ...b, tags: [...new Set([...tags.value, cleanTag(tagText.value)])].filter(Boolean), authors: b.authors.filter((a) => a.name.trim()), seriesNo: no, coverUrl: props.info?.coverUrl ?? null,
+    const r = await api.addBook({ ...b, tags: [...new Set([...tags.value, cleanTag(tagText.value)])].filter(Boolean), aliases: [...aliases.value, aliasText.value], authors: b.authors.filter((a) => a.name.trim()), seriesNo: no, coverUrl: props.info?.coverUrl ?? null,
       platform: b.kind === 'ebook' ? b.platform : '', location: b.kind === 'paper' ? b.location : '' })
     try { localStorage.setItem('last-copy', JSON.stringify({ kind: b.kind, platform: b.platform, location: b.location })) } catch { /* 無痕模式 */ }
     // 書已經存好了，封面失敗不能讓人再按一次儲存
@@ -63,6 +72,7 @@ async function save() {
       <button v-if="cover" type="button" class="quiet" :disabled="busy" @click="cover = null">不用這張</button>
       <span v-if="ownedTitle" class="hint">外觀和原本那本不同時才需要，例如紀念版。</span>
     </div>
+    <AliasEditor v-if="!ownedTitle" v-model:text="aliasText" :aliases="aliases" :busy="busy" @change="aliases = $event" @swap="swap" />
     <BookFields v-if="!ownedTitle" v-model="f" :isbn-locked="!!isbn" :hints="info?.series" />
 
     <div class="segment" role="radiogroup" aria-label="版本">

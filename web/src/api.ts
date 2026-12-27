@@ -59,7 +59,7 @@ export interface ImportItem { externalId: string; title: string; type: string; s
 export interface ImportResult { added: number; attached: number; updated: number; unchanged: number }
 export interface BookInput {
   isbn: string; title: string; authors: Credit[]; publisher: string; series: string; seriesNo: number | null
-  pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status; tags: string[]; copyNote: string; share: Share
+  pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status; tags: string[]; aliases: string[]; copyNote: string; share: Share
 }
 export interface Named { id: string; name: string }
 /** count 包含底下各層。aliases 是合併進來的舊名稱和自己輸入的別名 */

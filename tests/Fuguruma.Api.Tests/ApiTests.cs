@@ -954,6 +954,23 @@ public sealed class ApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task 新增書時一起加書名的別名()
+    {
+        var u = await api.UserAsync();
+        var isbn = NewIsbn();
+        object New(params string[] aliases) => new { isbn, title = "魔戒", kind = "paper", aliases, authors = new[] { new { name = "甲" + _tag, role = "審訂" } } };
+        var book = await u.Post("/api/books", New(" 指環王 ", "指環王", "", "魔戒"));
+        var work = await u.Get($"/api/works/{Id(book, "workId")}");
+        Assert.Equal("指環王", Assert.Single(work.GetProperty("aliases").EnumerateArray()).GetString());   // 和書名相同的不算
+        Assert.Equal("審訂", work.GetProperty("editions")[0].GetProperty("authors")[0].GetProperty("role").GetString());
+        Assert.Equal(1, (await u.Get("/api/books?q=" + Uri.EscapeDataString("指環王"))).GetProperty("total").GetInt32());
+
+        // 已經有這本：只多一個版本，別名不變
+        Assert.False((await u.Post("/api/books", New("別的"))).GetProperty("isNew").GetBoolean());
+        Assert.Equal(1, (await u.Get($"/api/works/{Id(book, "workId")}")).GetProperty("aliases").GetArrayLength());
+    }
+
+    [Fact]
     public async Task 每一本有自己的說明()
     {
         var u = await api.UserAsync();

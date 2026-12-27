@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue'
 import { onEnter } from '../keys'
 
 /** 書名的別名，所有版本共用 */
 const props = defineProps<{ aliases: string[]; busy?: boolean }>()
 const emit = defineEmits<{ change: [aliases: string[]]; swap: [alias: string] }>()
-const text = ref('')
+/** 打好但還沒按加入的字，新增書時由外層一起存 */
+const text = defineModel<string>('text', { default: '' })
 function add() {
   const t = text.value.trim()
   if (t && !props.aliases.includes(t)) emit('change', [...props.aliases, t])

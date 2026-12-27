@@ -9,7 +9,7 @@ namespace Fuguruma.Api.Endpoints;
 
 public sealed record AuthorInput(string Name, string? Role);
 public sealed record BookInput(string? Isbn, string Title, AuthorInput[]? Authors, string? Publisher, string? Series, decimal? SeriesNo,
-    string? PubDate, string? CoverUrl, string? Note, string Kind, string? Platform, string? Location, string? Status, string[]? Tags, string? CopyNote, string? Share);
+    string? PubDate, string? CoverUrl, string? Note, string Kind, string? Platform, string? Location, string? Status, string[]? Tags, string? CopyNote, string? Share, string[]? Aliases);
 /// <summary>Id 是現有的持有版本；沒有就新增，沒列出來的就刪除。Note 是 null 表示不變，還沒更新的前端不會送這一欄。</summary>
 public sealed record CopyInput(Guid? Id, string Kind, string? Platform, string? Location, string? Note);
 public sealed record BookEdit(string? Isbn, string? Title, AuthorInput[]? Authors, string? Publisher, string? Series, decimal? SeriesNo,
@@ -145,6 +145,7 @@ public static class BookEndpoints
                 WorkEndpoints.SetStatus(work, r.Status ?? "unread");
                 db.Works.Add(work);
                 db.WorkTags.AddRange(tags.Select(t => new WorkTag { WorkId = work.Id, Name = t }));
+                db.WorkAliases.AddRange(WorkEndpoints.AliasNames(r.Aliases).Where(a => a != r.Title.Trim()).Select(a => new WorkAlias { WorkId = work.Id, Name = a }));
                 book = new Book
                 {
                     WorkId = work.Id,
