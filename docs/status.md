@@ -1,6 +1,6 @@
 # Status and next steps
 
-Last updated: 2026-12-26. Update this file whenever something is finished or verified.
+Last updated: 2026-12-27. Update this file whenever something is finished or verified.
 
 ## Verified
 
@@ -29,12 +29,12 @@ Last updated: 2026-12-26. Update this file whenever something is finished or ver
 | `deploy.yml` | Full run on GitHub, 2026-12-24: tests, images, Azure sign-in through OIDC, and the new revision starts |
 | `/api` proxy in `web/worker.ts` | Run locally with `wrangler dev` in front of the real API: JSON, POST, the sign-in redirect, the callback as a page navigation, and the home page for other paths |
 | `ncl-monthly.yml` | First run on GitHub, 2026-12-24, with `legacy_from=202401`: every month from 202401 to 202611 downloaded, 181,396 records, 22.2 MB. On 2026-12-26 with NBINet 2026 Q3 and the 2024 holdings: 37 original files stored on Google Drive and compared (`rclone check`, 0 differences), 215,811 books, 25.5 MB. A `rebuild` from Google Drive the same day gave exactly the same 215,811 rows |
-| `backup.yml` | First run on GitHub, 2026-12-25: export of the production database, encryption and upload to Google Drive all succeeded, and the log shows no connection details |
+| `backup.yml` | First run on GitHub, 2026-12-25: export of the production database, encryption and upload to Google Drive all succeeded, and the log shows no connection details. First scheduled run, 2026-12-27: every step succeeded on the schema with `008` and `009`, but GitHub started it 3 h 18 min late (06:59 instead of 03:41 Taiwan time) |
 | No secrets in the first push | gitleaks 8.30.1 on the full git history (7 commits), 2026-12-24 |
 
 ## Never verified
 
-- [ ] The backup schedule, and whether the Google Drive authorization lasts beyond 7 days (it expires if the consent screen is still in "Testing")
+- [ ] Whether the Google Drive authorization lasts beyond 7 days (it expires if the consent screen is still in "Testing"). Check the scheduled backup of 2027-01-03. The schedule itself works, see above
 - [ ] Taking a cover photo on a real iPhone, and the 2K layout on a real screen
 - [ ] Groups with two real accounts. Only one person uses the production site so far, so sharing is covered by tests only
 - [ ] The install steps in settings on a real iPhone and Android phone. The drawings follow published descriptions
