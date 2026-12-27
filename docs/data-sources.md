@@ -51,7 +51,7 @@ GitHub's machines can reach both NCL and data.gov.tw. If that ever changes, down
 - **NCL monthly list**: most translated books since 2024 have one. `AuthorText.Parse` finds one in 63,424 of the 63,566 author fields that contain 譯 (2026-12-28).
 - **城邦**: see above. **Readmoo**: imported with its role.
 - **Google Books and Open Library** do not say who did what. **NBINet and holdings files** almost never list translators.
-- So comics and light novels from 角川, 東立, 青文 and 尖端 before 2024 have no source for the translator. In the owner's 26 older translated paper books, 4 were found.
+- So comics and light novels from 角川, 東立, 青文 and 尖端 before 2024 have no source for the translator. For those the form uses the previous volume in the user's library. In the owner's 26 older translated paper books, 4 were found.
 
 ## Google Books
 

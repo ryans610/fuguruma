@@ -109,6 +109,9 @@ def api(route):
                                        publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館', **state.get('extra', dict(originalTitle='', category='', restricted=False, binding='', ebook=False)), series=[dict(name='山徑', no=3), dict(name='綠野文庫', no=None)])))
     if path.startswith('/similar/'):
         return route.fulfill(json=dict(title=None, items=[]))
+    if path.startswith('/series/translators'):
+        known = quote('山徑') in path
+        return route.fulfill(json=dict(title='山徑 2' if known else None, no=2 if known else None, names=['林譯者', '王譯者'] if known else []))
     if path.startswith('/books?'):
         found = [w for w in WORKS if ('status=' not in path or f"status={w['status']}" in path) and ('series=' not in path or ('series=s1' in path and w['series']))]
         if 'series=none' in path: found = [w for w in WORKS if not w['series']]
@@ -373,6 +376,20 @@ def test_group(browser):
     g.goto(URL + '/scan'); g.fill('[aria-label=ISBN]', ISBN); g.click('text=查詢'); g.wait_for_selector('.card'); ok('新增：提醒群組裡誰也有', g.locator('.notice:has-text("小明也有這本")').count() == 1)
     g.locator('.card .share').scroll_into_view_if_needed(); g.screenshot(path=str(SHOTS / '46-新增時開放.png'))
     g.click('.card .share label >> nth=1'); g.click('.card .primary'); g.wait_for_selector('.card', state='detached'); ok('新增：一起送出開放設定', next(b for m, p, b in reversed(sent) if p == '/books')['share'] == 'open')
+
+    # 系列的前一集帶入譯者
+    people = lambda: g.eval_on_selector_all('.card fieldset .row', 'r => r.map((x) => x.querySelector("input").value + ":" + x.querySelector("select").value)')
+    g.goto(URL + '/scan'); g.fill('[aria-label=ISBN]', ISBN); g.click('text=查詢'); g.wait_for_selector('.card'); ok('新增：還沒填系列時不帶譯者', people() == ['陳志文:著'], people())
+    g.click('.card .hints button:has-text("山徑")'); g.wait_for_selector('.card >> text=照你的第 2 集帶入'); ok('新增：照前一集帶入譯者', people() == ['陳志文:著', '林譯者:譯', '王譯者:譯'], people())
+    g.locator('.card >> text=照你的第 2 集帶入').scroll_into_view_if_needed(); g.screenshot(path=str(SHOTS / '64-帶入譯者.png'))
+    g.click('.card .hints button:has-text("綠野文庫")'); g.wait_for_selector('.card >> text=照你的第 2 集帶入', state='detached'); ok('新增：換成別的系列，帶入的譯者會拿掉', people() == ['陳志文:著'], people())
+    g.click('.card .hints button:has-text("山徑")'); g.wait_for_selector('.card >> text=照你的第 2 集帶入'); g.fill('.card [aria-label="第 2 位作者"]', '改過的人'); g.fill('.card input[type=number]', '4'); g.wait_for_timeout(700)
+    ok('新增：改過帶入的譯者就不再動它', people() == ['陳志文:著', '改過的人:譯', '王譯者:譯'] and g.locator('.card >> text=照你的第 2 集帶入').count() == 0, people())
+    g.goto(URL + '/scan'); g.fill('[aria-label=ISBN]', ISBN); g.click('text=查詢'); g.wait_for_selector('.card'); g.click('text=新增作者、譯者或推薦人'); g.fill('.card [aria-label="第 2 位作者"]', '自己填的'); g.click('.card .hints button:has-text("山徑")'); g.wait_for_timeout(700)
+    ok('新增：已經有譯者就不帶入', people() == ['陳志文:著', '自己填的:譯'], people())
+
+    g.goto(URL + '/scan'); g.fill('[aria-label=ISBN]', ISBN); g.click('text=查詢'); g.wait_for_selector('.card'); g.click('text=新增作者、譯者或推薦人'); g.click('.card .hints button:has-text("山徑")'); g.wait_for_timeout(700)
+    ok('新增：正要打字的空白列不會被搶走', people() == ['陳志文:著', ':譯'], people())
 
     # 書目查得到的原文書名、分類、分級和裝訂。別名會先填好，其他只是建議
     state['extra'] = dict(originalTitle='Notes from the Trail', category='漫畫', restricted=True, binding='平裝首刷限定版', ebook=False)
@@ -728,7 +745,7 @@ def test_app(browser, readmoo_file):
     ok('入庫：標籤加在表單裡，Enter 不會送出整張表單，重複的不加', g.locator(tagged).all_inner_texts() == ['散文', '錯印版'] and len(sent) == before, g.locator(tagged).all_inner_texts())
     g.fill(tag, '選字中'); g.locator(tag).dispatch_event('keydown', dict(key='Enter', isComposing=True)); ok('入庫：注音選字的 Enter 不會加標籤', g.input_value(tag) == '選字中')
     g.fill(tag, '待買續集'); g.click('.card [aria-label="拿掉標籤 散文"]')
-    g.click('.card >> text=新增作者'); g.fill('.card [aria-label="第 2 位作者"]', '推薦的人'); g.select_option('.card [aria-label="第 2 位的職責"]', '推薦人')
+    g.wait_for_selector('.card >> text=照你的第 2 集帶入'); g.click('.card >> text=新增作者'); g.fill('.card [aria-label="第 4 位作者"]', '推薦的人'); g.select_option('.card [aria-label="第 4 位的職責"]', '推薦人')
     g.fill('.card label:has-text("這本的說明") input', '錯印版：封面印錯'); g.locator(tag).scroll_into_view_if_needed(); shot('2-新增標籤')
     g.locator('.card').get_by_text('已閱讀').click(); g.click('text=加入藏書'); g.wait_for_selector('.suggest')
     ok('入庫：標籤和推薦人一起送出，還沒按加入的標籤也算', sent[-1][2]['tags'] == ['錯印版', '待買續集'] and sent[-1][2]['authors'][-1] == dict(name='推薦的人', role='推薦人'), sent[-1][2])

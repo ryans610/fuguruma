@@ -164,6 +164,12 @@ Both were evaluated as a database.
 - **Category, rating and binding are only suggested.** The original title is filled in as an alias, which the user can remove. Rejected: setting 不開放 for 限制級 automatically, because sharing is the user's decision.
 - **A role from a later source only adds translators and illustrators.** Its authors are ignored, because the same person is often written differently and would appear twice.
 
+## Translator from the previous volume
+
+- **When a new book gets a series and has no translator, the form takes the translator of the closest earlier volume** in the user's own library (`/api/series/translators`). Most older comics have no other source.
+- It is filled in, not only suggested, and the form says which volume it came from. Changing the series takes it out again. Once the user edits or removes it, the form leaves the authors alone.
+- **Only while adding, never when editing**, so that an existing book does not change unnoticed. Only the exact series or its alias counts, not a main series, because parts of a main series often have different translators.
+
 ## Deployment
 
 ### Azure Container Apps

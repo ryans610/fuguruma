@@ -1466,6 +1466,37 @@ public sealed class ApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task 照同系列的前一集找譯者()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        object Volume(string title, string series, decimal? no, params string[] translators) => new
+        {
+            title, series, seriesNo = no, kind = "paper",
+            authors = translators.Select(t => new { name = t + _tag, role = "譯" }).Prepend(new { name = "某甲" + _tag, role = "著" }),
+        };
+        await a.Post("/api/books", Volume("測試 1", "測試系列", 1, "譯一"));
+        await a.Post("/api/books", Volume("測試 3", "測試系列", 3, "譯三", "譯四"));
+        await a.Post("/api/books", Volume("測試 4", "測試系列", 4));   // 沒有譯者
+        await a.Post("/api/books", Volume("測試外傳", "測試外傳系列", null, "譯五"));
+        await b.Post("/api/books", Volume("乙的書", "乙的系列", 1, "譯六"));
+        async Task<string> Find(TestUser u, string name, string no = "")
+        {
+            var r = await u.Get($"/api/series/translators?name={Uri.EscapeDataString(name)}{(no == "" ? "" : "&no=" + no)}");
+            return string.Join("、", r.GetProperty("names").EnumerateArray().Select(n => n.GetString()!.Replace(_tag, ""))) + "|" + r.GetProperty("title").GetString();
+        }
+        Assert.Equal("譯三、譯四|測試 3", await Find(a, "測試系列", "5"));
+        Assert.Equal("譯一|測試 1", await Find(a, "測試系列", "2"));
+        Assert.Equal("譯三、譯四|測試 3", await Find(a, "測試系列", "3"));
+        Assert.Equal("譯一|測試 1", await Find(a, "測試系列", "0.5"));
+        Assert.Equal("譯三、譯四|測試 3", await Find(a, " 測試系列 "));
+        Assert.Equal("譯五|測試外傳", await Find(a, "測試外傳系列", "2"));
+        Assert.Equal("|", await Find(a, "沒有這個系列", "2"));
+        Assert.Equal("|", await Find(a, "乙的系列", "2"));   // 別人的系列不算
+        await api.ExecuteAsync($"insert into series_alias (owner_id, name, series_id) select owner_id, '測試別名', id from series where name = '測試系列' and owner_id = '{a.Id}'");
+        Assert.Equal("譯一|測試 1", await Find(a, "測試別名", "2"));
+    }
+
+    [Fact]
     public async Task 舊格式的查書快取會重新查()
     {
         var isbn = long.Parse(NewIsbn());

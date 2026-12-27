@@ -149,6 +149,8 @@ export const api = {
   suggestions: () => call<Suggestion[]>('GET', '/works/suggestions'),
   importBooks: (source: ImportSource, items: ImportItem[]) => call<ImportResult>('POST', `/import/${source}`, { items }),
   series: () => call<SeriesRow[]>('GET', '/series'),
+  /** 自己同系列最接近的前一集的譯者，沒有就是空的 names */
+  seriesTranslators: (name: string, no: string | number) => call<{ title: string | null; no: number | null; names: string[] }>('GET', `/series/translators?${new URLSearchParams({ name, ...(no === '' ? {} : { no: String(no) }) })}`),
   groupSeries: (ids: string[], mainName: string | null) => call<void>('POST', '/series/group', { ids, mainName }),
   mergeSeries: (ids: string[], name: string) => call<void>('POST', '/series/merge', { ids, name }),
   editSeries: (id: string, e: Omit<Edit, 'aliases'> & { parentId: string | null; addAliases: string[]; removeAliases: string[]; share: Share }) => call<void>('PUT', `/series/${id}`, e),

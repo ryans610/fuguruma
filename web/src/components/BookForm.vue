@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
-import { api, cleanTag, messageOf, platforms, statusLabel, type BookInfo, type Kind, type Share, type Status, type Suggestion } from '../api'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { api, cleanTag, messageOf, platforms, statusLabel, type BookInfo, type Credit, type Kind, type Share, type Status, type Suggestion } from '../api'
 import { inGroup, sharing } from '../sharing'
 import AliasEditor from './AliasEditor.vue'
 import BookFields from './BookFields.vue'
@@ -38,6 +38,28 @@ const cover = ref<Blob | null>(null)
 const preview = computed<string | null | undefined>((old) => { if (old?.startsWith('blob:')) URL.revokeObjectURL(old); return cover.value ? URL.createObjectURL(cover.value) : props.info?.coverUrl })
 onBeforeUnmount(() => { cover.value = null; void preview.value })
 const tagText = ref('')
+
+/** 查不到譯者時，填了系列就照自己的上一集帶入。改過或移除過就不再動它 */
+const filled = ref<{ credits: Credit[]; names: string[]; from: string } | null>(null)
+let asked = 0, timer = 0, declined = false
+watch(() => [f.value.series.trim(), f.value.seriesNo] as const, ([series, no]) => {
+  clearTimeout(timer)
+  const turn = ++asked
+  timer = window.setTimeout(async () => {
+    const found = series ? await api.seriesTranslators(series, no).catch(() => null) : null
+    if (turn !== asked || declined) return
+    const authors = f.value.authors, old = filled.value
+    if (old && !untouched()) { declined = true; filled.value = null; return }
+    f.value.authors = authors.filter((a) => !old?.credits.includes(a))
+    filled.value = null
+    // 有空白的譯者列就是正要打字，不能搶走那一列
+    if (!found?.names.length || f.value.authors.some((a) => a.role === '譯')) return
+    f.value.authors = [...f.value.authors, ...found.names.map((name) => ({ name, role: '譯' }))]
+    filled.value = { credits: f.value.authors.slice(-found.names.length), names: found.names, from: found.no === null ? `《${found.title}》` : `第 ${found.no} 集` }
+  }, 300)
+})
+const untouched = () => !!filled.value?.credits.every((c, i) => f.value.authors.includes(c) && c.role === '譯' && c.name === filled.value!.names[i])
+onBeforeUnmount(() => clearTimeout(timer))
 const busy = ref(false)
 const error = ref('')
 
@@ -74,6 +96,7 @@ async function save() {
     </div>
     <AliasEditor v-if="!ownedTitle" v-model:text="aliasText" :aliases="aliases" :busy="busy" @change="aliases = $event" @swap="swap" />
     <BookFields v-if="!ownedTitle" v-model="f" :isbn-locked="!!isbn" :hints="info?.series" />
+    <p v-if="filled && untouched()" class="hint" role="status">譯者{{ filled.names.join('、') }}是照你的{{ filled.from }}帶入的，不對可以直接改或移除。</p>
 
     <div class="segment" role="radiogroup" aria-label="版本">
       <label><input v-model="f.kind" type="radio" value="paper" />紙本</label>

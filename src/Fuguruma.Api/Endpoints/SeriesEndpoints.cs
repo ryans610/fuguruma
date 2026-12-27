@@ -33,6 +33,23 @@ public static class SeriesEndpoints
             return Results.Ok(rows.Select(s => new { s.Id, s.Name, s.ParentId, s.IsMain, s.Count, s.Own, s.Aliases, shared = shared.GetValueOrDefault(s.Id) }));
         });
 
+        // 新增下一集時帶入譯者：自己同系列的書裡，不超過這一集的最後一集；都比較後面就用最前面的。不看沒有譯者的書
+        api.MapGet("/series/translators", async (string? name, decimal? no, AppDb db, CancellationToken ct) =>
+        {
+            name = name?.Trim() ?? "";
+            var rows = await (from b in db.Books
+                              join s in db.Series on b.SeriesId equals s.Id
+                              join a in db.BookAuthors on b.Id equals a.BookId
+                              join n in db.AuthorNames on a.AuthorNameId equals n.Id
+                              where a.Role == "譯" && (s.Name == name || db.SeriesAliases.Any(x => x.SeriesId == s.Id && x.Name == name))
+                              orderby a.Position
+                              select new { b.Id, b.Title, b.SeriesNo, Name = n.Name }).ToListAsync(ct);
+            var from = rows.GroupBy(r => (r.Id, r.Title, r.SeriesNo))
+                .OrderBy(g => no is null || g.Key.SeriesNo <= no ? 0 : g.Key.SeriesNo > no ? 1 : 2)
+                .ThenBy(g => g.Key.SeriesNo > no ? g.Key.SeriesNo : -g.Key.SeriesNo ?? 0).ThenByDescending(g => g.Key.Id).FirstOrDefault();
+            return Results.Ok(new { title = from?.Key.Title, no = from?.Key.SeriesNo, names = from?.Select(r => r.Name) ?? [] });
+        });
+
         api.MapPost("/series/group", async (SeriesGroupInput r, AppDb db, CancellationToken ct) =>
         {
             var all = await db.Series.ToDictionaryAsync(s => s.Id, ct);
