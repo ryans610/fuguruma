@@ -28,6 +28,8 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,wasm}'],
+        // 只有匯入 Kobo 時才需要，不要每個人都下載
+        globIgnores: ['**/node_modules/**/*', '**/sql-wasm*.wasm'],
         // 登入轉址必須真的送到伺服器，不能被 service worker 攔下來回傳首頁
         navigateFallbackDenylist: [/^\/api\//],
       },

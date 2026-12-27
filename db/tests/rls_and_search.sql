@@ -71,6 +71,13 @@ select pg_temp.eq('重複匯入：讀完了就更新', pg_temp.imp('[{"externalI
 select pg_temp.eq('完讀日', (select finished_on from work where id = pg_temp.w('山徑筆記')), '2026-12-01'::date);
 select pg_temp.eq('重複匯入：不會倒退', pg_temp.imp('[{"externalId":"1","title":"山徑筆記","status":"unread"}]'), '0/0/0/1'::text);
 
+select pg_temp.eq('匯入：集數', pg_temp.imp('[{"externalId":"no1","title":"有集數的書","series":"套書","seriesNo":1.5}]'), '1/0/0/0'::text);
+select pg_temp.eq('匯入：集數寫進書裡，沒有送就是空的', (select array_agg(series_no order by title) from book where title in ('山徑筆記', '有集數的書')), array[null, 1.5]::numeric[]);
+update book set series_no = 2 where title = '有集數的書';
+select pg_temp.imp('[{"externalId":"no1","title":"有集數的書","series":"套書","seriesNo":1.5}]');
+select pg_temp.eq('重複匯入：不蓋掉改過的集數', (select series_no from book where title = '有集數的書'), 2::numeric);
+delete from book where title = '有集數的書';
+
 -- ── 版本建議 ──
 select pg_temp.eq('書名正規化', norm_title('山徑筆記【暢銷增訂版】'), norm_title('山徑 筆記'));
 select pg_temp.eq('上下冊不能當成同一本', norm_title('星海（上）') = norm_title('星海（下）'), false);

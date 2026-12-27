@@ -76,7 +76,7 @@ async function setDefault(shared: boolean) {
   </section>
   <section>
     <h2>資料</h2>
-    <RouterLink class="button" to="/import" @click="emit('leave')">匯入讀墨書櫃</RouterLink>
+    <RouterLink class="button" to="/import" @click="emit('leave')">匯入電子書</RouterLink>
   </section>
   <p v-if="error" role="alert">{{ error }}</p>
   <button class="quiet danger" @click="logout">登出</button>

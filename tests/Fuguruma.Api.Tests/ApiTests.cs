@@ -1175,6 +1175,26 @@ public sealed class ApiTests(ApiFixture api)
         Assert.Equal("ebook,paper", books["已經有的書"].GetProperty("kinds").GetString());
     }
 
+    [Fact]
+    public async Task 各個電子書平台分開記()
+    {
+        var u = await api.UserAsync();
+        object Items(object? no = null) => new { items = new[] { new { externalId = "B000000001", title = "同一個編號", series = "套書", seriesNo = no } } };
+        foreach (var source in new[] { "kobo", "kindle-us", "kindle-jp" })
+        {
+            Assert.Equal(1, (await u.Post($"/api/import/{source}", Items(1.5))).GetProperty("added").GetInt32());
+            Assert.Equal(1, (await u.Post($"/api/import/{source}", Items(9))).GetProperty("unchanged").GetInt32());   // 重複匯入
+        }
+        var books = (await u.Get("/api/books")).GetProperty("items").EnumerateArray().ToArray();
+        Assert.All(books, b => Assert.Equal(1.5m, b.GetProperty("seriesNo").GetDecimal()));
+        var platforms = books.SelectMany(b => b.GetProperty("editions").EnumerateArray()).SelectMany(e => e.GetProperty("copies").EnumerateArray()).Select(c => c.GetProperty("platform").GetString()!);
+        Assert.Equal(new[] { "Kindle 日本", "Kindle 美國", "Kobo" }.Order(StringComparer.Ordinal), platforms.Order(StringComparer.Ordinal));
+
+        await u.Post("/api/import/kobo", new { items = new[] { new { externalId = "x", title = "集數不合理", series = "套書", seriesNo = -1 } } });
+        Assert.Contains((await u.Get("/api/books")).GetProperty("items").EnumerateArray(), b => b.GetProperty("title").GetString() == "集數不合理" && b.GetProperty("seriesNo").ValueKind == JsonValueKind.Null);
+        Assert.Equal(HttpStatusCode.NotFound, await u.Status(HttpMethod.Post, "/api/import/unknown", Items()));
+    }
+
     // ── 別名 ──
 
     [Theory, InlineData("authors", "筆名甲", "personId"), InlineData("publishers", "青空", "publisherId")]

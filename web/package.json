@@ -10,11 +10,13 @@
   },
   "dependencies": {
     "barcode-detector": "^3.2.6",
+    "sql.js": "^1.17.0",
     "vue": "^3.5.48",
     "vue-router": "^5.7.6"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/sql.js": "^1.16.1",
     "@vitejs/plugin-vue": "^6.1.2",
     "typescript": "^6.0.3",
     "vite": "^8.4.5",

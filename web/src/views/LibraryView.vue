@@ -200,7 +200,7 @@ function search(q: string) {
       <p v-if="busy && !works.length" class="empty loading">載入中…</p>
       <p v-else-if="!works.length && !error" class="empty">
         <template v-if="f.q || f.status || active()">沒有符合的書。</template>
-        <template v-else>還沒有書。<RouterLink to="/scan">掃第一本</RouterLink>，或<RouterLink to="/import">匯入讀墨書櫃</RouterLink>。</template>
+        <template v-else>還沒有書。<RouterLink to="/scan">掃第一本</RouterLink>，或<RouterLink to="/import">匯入電子書</RouterLink>。</template>
       </p>
       <button v-if="works.length < total" ref="moreButton" class="more" :disabled="busy" :aria-busy="busy" @click="load(true)">{{ busy ? '載入中…' : '再載入一些' }}</button>
     </template>

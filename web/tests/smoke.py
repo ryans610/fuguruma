@@ -6,7 +6,7 @@
 
 API 的回應是寫死的假資料，所以這支測試抓不到後端的問題。
 """
-import io, json, pathlib, subprocess, sys, tempfile, time, urllib.request
+import io, json, pathlib, sqlite3, subprocess, sys, tempfile, time, urllib.request
 from urllib.parse import quote
 from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
@@ -125,7 +125,7 @@ def api(route):
     if path.startswith('/works/w') and method == 'GET':
         return route.fulfill(json=detail(path.split('/')[-1]))
     fixed = {'/books': dict(id='x', workId='w9', copyId='cx', isNew=True, similar=SIMILAR), '/works/suggestions': SIMILAR, '/series': SERIES, '/tags': [dict(name='散文', count=3), dict(name='科幻', count=1)],
-             '/import/readmoo': dict(added=2, attached=0, updated=0, unchanged=0), '/authors': AUTHORS, '/publishers': PUBLISHERS}
+             **{f'/import/{s}': dict(added=2, attached=0, updated=0, unchanged=0) for s in ('readmoo', 'kobo', 'kindle-us', 'kindle-jp')}, '/authors': AUTHORS, '/publishers': PUBLISHERS}
     return route.fulfill(json=fixed[path]) if path in fixed else route.fulfill(status=204, body='')
 
 
@@ -169,6 +169,108 @@ def test_exporter(browser):
     ok('匯出：沒有發出任何請求', requests == [])
     ctx.close()
     return out
+
+
+# ── 假的 Kobo 資料檔。欄位和分類的規則來自 calibre，沒有用真的檔案試過 ──
+def kobo_file(name, rows=True):
+    f = TMP / name; db = sqlite3.connect(f); db.execute('pragma journal_mode=wal')   # 真的檔案可能是 WAL 模式
+    if not rows: db.execute('create table notes (x)'); db.commit(); db.close(); return f
+    db.execute('create table content (ContentID text primary key, ContentType text, MimeType text, BookID text, ImageId text, Title text, Attribution text, Publisher text, ISBN text, Series text, SeriesNumber text,'
+               ' ReadStatus integer, DateLastRead text, LastTimeFinishedReading text, Accessibility integer, IsDownloaded text, ___UserID text)')
+    epub, cover = 'application/x-kobo-epub+zip', '2293d740-178e-4da1-a849-b11d6308fbaa'
+    def add(i, title, access, status=0, author='測試作家', kind='6', book=None, mime=epub, down='true', user='secret-user', **more):
+        r = dict(dict(ContentID=i, ContentType=kind, MimeType=mime, BookID=book, ImageId=cover, Title=title, Attribution=author, Publisher='青空文化', ReadStatus=status, Accessibility=access, IsDownloaded=down, ___UserID=user), **more)
+        db.execute(f'insert into content ({",".join(r)}) values ({",".join("?" * len(r))})', list(r.values()))
+    add('k1', '星海的盡頭', 1, 2, '測試作家, 林靜', ISBN=ISBN, Series='星海系列', SeriesNumber='1.5', DateLastRead='2026-03-05T01:00:00Z', LastTimeFinishedReading='2026-03-04 17:30:00.000+00:00')
+    add('k2', '還沒下載的書', 1, 1, 'Martin Luther King, Jr. & 乙', down='false', DateLastRead='0001-01-01T00:00:00')
+    add('k3', '只有日期不對的書', 2, 2, DateLastRead='0001-01-01T00:00:00')
+    add('k4', '試閱', 6); add('k5', '推薦書', 6, user=''); add('k6', '刪掉的檔案', -1, down='false')
+    add('k7', '訂閱的書', 8); add('file:///mnt/onboard/a.epub', '自己放的檔案', -1, ImageId='file____mnt_onboard_a'); add('k9', '有聲書', 1, mime='application/x-kobo-mp3z'); add('k10', '不明的書', 5)
+    add('k1!!c1', '第一章', 1, kind='9', book='k1')
+    db.commit(); db.close(); return f
+
+
+def kindle_items():
+    item = lambda n, title, authors, percent=0, origin='PURCHASE', kind='EBOOK': dict(asin=f'B{n:09}', title=title, authors=authors, percentageRead=percent, originType=origin, resourceType=kind,
+        productUrl='https://m.media-amazon.com/images/I/x.jpg', webReaderUrl='https://read.amazon.co.jp/', mangaOrComicAsin=False)
+    return [item(1, '騎龍王（１０） (星海コミックス) (Japanese Edition)', ['馬場:清水:馬場:'], 100), item(2, 'The Hobbit (Illustrated Edition)', ['Tolkien, J.R.R.:'], 40), item(3, '沒翻過的書 (Traditional Chinese Edition)', '單一作者:'),
+            item(4, '試閱', ['甲:'], kind='EBOOK_SAMPLE'), item(5, '吃到飽的書', ['乙:'], origin='KINDLE_UNLIMITED'), item(6, '來源不明', None, origin='SOMETHING')]
+
+
+def test_kindle_exporter(browser):
+    code = (WEB / 'public/kindle-export.js').read_text(encoding='utf-8')
+    ctx = browser.new_context(accept_downloads=True); asked, reply = [], {}
+    def serve(route):
+        url = route.request.url
+        if '/kindle-library/search' not in url: return route.fulfill(content_type='text/html; charset=utf-8', body='<title>書櫃</title>')
+        asked.append(url)
+        if reply: return route.fulfill(**reply)
+        second = 'paginationToken=4' in url
+        route.fulfill(json=dict(itemsList=kindle_items()[4:], paginationToken='4') if second else dict(itemsList=kindle_items()[:4], paginationToken='4'))   # 最後一頁給重複的頁碼，也要停
+    ctx.route('**/*', serve)
+    page, messages = ctx.new_page(), []; page.on('dialog', lambda d: (messages.append(d.message), d.accept()))
+    page.goto('https://www.amazon.com/'); page.evaluate(code); ok('Kindle 匯出：不在 Kindle 網頁版時會提醒，不發請求', '請先登入 Kindle 網頁版' in messages[-1] and asked == [])
+    files = {}
+    for source, host in (('kindle-us', 'read.amazon.com'), ('kindle-jp', 'read.amazon.co.jp')):
+        page.goto(f'https://{host}/kindle-library'); asked.clear()
+        with page.expect_download() as d: page.evaluate("(u) => { const a = document.createElement('a'); a.href = u; document.body.append(a); a.click() }", 'javascript:' + quote(code, safe=''))
+        files[source] = TMP / d.value.suggested_filename; d.value.save_as(files[source]); page.wait_for_timeout(200)
+        data = json.loads(files[source].read_text(encoding='utf-8'))
+        ok(f'Kindle 匯出：{host} 認得出平台，讀完所有頁就停', data['source'] == source and files[source].name == f'{source}-library.json' and len(asked) == 2 and all(u.startswith(f'https://{host}/kindle-library/search?') for u in asked), asked)
+    items = {i['externalId'][-1]: i for i in data['items']}
+    ok('Kindle 匯出：略過試閱', sorted(items) == ['1', '2', '3', '5', '6'] and '略過試閱 1 本' in messages[-1])
+    ok('Kindle 匯出：只拿掉語言，其他版本名稱留著', [items[k]['title'] for k in '123'] == ['騎龍王（１０） (星海コミックス)', 'The Hobbit (Illustrated Edition)', '沒翻過的書'], [items[k]['title'] for k in '123'])
+    ok('Kindle 匯出：拆開多位作者', [[a['name'] for a in items[k]['authors']] for k in '1236'] == [['馬場', '清水'], ['Tolkien, J.R.R.'], ['單一作者'], []])
+    ok('Kindle 匯出：閱讀狀態和種類', [(items[k]['status'], items[k]['type']) for k in '12356'] == [('finished', 'book'), ('reading', 'book'), ('unread', 'book'), ('unread', 'borrowed'), ('unread', 'unknown')])
+    ok('Kindle 匯出：檢查資訊沒有書名和作者', data['check']['originType'] == dict(PURCHASE=4, KINDLE_UNLIMITED=1, SOMETHING=1) and not any(w in json.dumps(data['check'], ensure_ascii=False) for w in ('騎龍王', '馬場', 'B00000')), data['check'])
+    for reply, words in ((dict(json=dict(books=[])), 'Amazon 改了資料格式。欄位：books'), (dict(status=403, body='x'), '讀不到書櫃（403）'), (dict(content_type='text/html', body='<p>登入</p>'), '請確認已經登入'), (dict(json=dict(itemsList=[])), '書櫃是空的')):
+        page.evaluate(code); ok(f'Kindle 匯出：{words}', words in messages[-1] and page.title() == '書櫃', messages[-1])
+    ctx.close()
+    return files
+
+
+def test_import(browser):
+    kindle = test_kindle_exporter(browser)
+    ctx = browser.new_context(viewport=dict(width=1280, height=900), service_workers='block', timezone_id='Asia/Taipei')
+    ctx.route('**/api/**', api); ctx.route('https://**', lambda r: r.abort()); ctx.set_default_timeout(8000)
+    g, errors = ctx.new_page(), []; g.on('pageerror', lambda e: errors.append(str(e)))
+    # 記下複製的內容，不用真的剪貼簿
+    g.add_init_script("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.copied = t } } })")
+    shot = lambda n: g.screenshot(path=str(SHOTS / f'{n}.png'), full_page=True)
+    choose = lambda f: (g.set_input_files('input[type=file]', str(f)), g.wait_for_selector('.card, [role=alert]'))
+    heading = lambda: g.locator('.card strong').first.inner_text()
+    g.goto(URL + '/import?from=kobo'); g.wait_for_selector('text=Kobo.sqlite'); shot('41-匯入Kobo')
+    ok('匯入：網址可以直接指定平台', g.locator('.segment :checked').get_attribute('value') == 'kobo')
+    choose(kobo_file('Kobo.sqlite')); shot('42-匯入Kobo清單')
+    ok('Kobo：WAL 模式的檔案讀得到，試閱、推薦、刪掉的和章節不算', heading() == 'Kobo：3 本' and '略過 3 本' in g.locator('.card').inner_text(), g.locator('.card').inner_text())
+    ok('Kobo：不是買來的書分開問，預設不勾', g.locator('.card .check').all_inner_texts() == ['也匯入 1 本有聲書', '也匯入 1 本訂閱或借來的書', '也匯入 1 本自己放進去的檔案', '也匯入 1 本看不出是不是買來的書'] and g.locator('.card .check :checked').count() == 0, g.locator('.card .check').all_inner_texts())
+    g.click('.card .check:has-text("訂閱")'); g.click('.booklist summary'); g.click('.booklist li:has-text("只有日期不對")'); shot('43-匯入取消幾本')
+    ok('匯入：勾選種類、從清單取消都會改變數量', heading() == 'Kobo：3 本' and g.locator('.booklist li').count() == 4)
+    g.click('.booklist >> text=全部取消'); ok('匯入：全部取消後不能匯入', g.locator('.card .primary').is_disabled()); g.click('.booklist >> text=全部選取'); g.click('.booklist li:has-text("只有日期不對")')
+    g.click('text=複製檢查資訊'); info = g.evaluate('window.copied')
+    ok('Kobo：檢查資訊有分類數量，沒有書名、作者和帳號', 'Accessibility=6' in info and not any(w in info for w in ('星海', '測試作家', 'secret-user', 'onboard')), info)
+    g.click('.card .primary'); g.wait_for_selector('text=匯入完成'); method, path, body = sent[-1]; got = {i['externalId']: i for i in body['items']}
+    ok('Kobo：送到自己的平台，只有選的書', (method, path, list(got)) == ('POST', '/import/kobo', ['k1', 'k2', 'k7']), (path, list(got)))
+    ok('Kobo：欄位正確', {k: got['k1'][k] for k in ('title', 'authors', 'publisher', 'isbn', 'series', 'seriesNo', 'status', 'finishedOn', 'coverUrl')} == dict(title='星海的盡頭', authors=[dict(name='測試作家', role='著'), dict(name='林靜', role='著')],
+       publisher='青空文化', isbn=ISBN, series='星海系列', seriesNo=1.5, status='finished', finishedOn='2026-03-05', coverUrl='https://cdn.kobo.com/book-images/2293d740-178e-4da1-a849-b11d6308fbaa/353/569/90/False/cover.jpg'), got['k1'])
+    ok('Kobo：沒下載的書也算，Jr. 不拆開', got['k2']['status'] == 'reading' and [a['name'] for a in got['k2']['authors']] == ['Martin Luther King, Jr.', '乙'], got['k2'])
+    choose(kobo_file('Other.sqlite', rows=False)); ok('Kobo：不是書櫃的資料檔會說明，也能複製檢查資訊', '沒有 Kobo 的書櫃' in g.locator('[role=alert]').inner_text() and g.locator('text=複製檢查資訊').count() == 1)
+    broken = TMP / 'broken.sqlite'; broken.write_bytes(b'SQLite format 3\0' + b'x' * 3000); choose(broken); ok('Kobo：壞掉的檔案不會當掉', '讀不懂這個檔案' in g.locator('[role=alert]').inner_text())
+
+    for source, name, host in (('kindle-us', 'Kindle 美國', 'read.amazon.com'), ('kindle-jp', 'Kindle 日本', 'read.amazon.co.jp')):
+        g.goto(URL + '/import'); g.click(f'.segment >> text={name}'); g.wait_for_selector('text=匯出 Kindle 書櫃'); g.wait_for_function("document.querySelector('ol .button').href.length > 1000")
+        ok(f'{name}：連到自己的網址', g.locator(f'ol a[href="https://{host}/kindle-library"]').count() == 1)
+        g.click('.segment >> text=讀墨'); choose(kindle[source])
+        ok(f'{name}：選錯平台也認得出檔案', g.locator('.segment :checked').get_attribute('value') == source and heading() == f'{name}：3 本', heading())
+        g.click('.card .primary'); g.wait_for_selector('text=匯入完成'); ok(f'{name}：送到自己的平台', sent[-1][1] == f'/import/{source}' and len(sent[-1][2]['items']) == 3)
+    unread = json.loads(kindle['kindle-jp'].read_text(encoding='utf-8')); unread['items'] = [dict(i, status='unread') for i in unread['items']]; (TMP / 'unread.json').write_text(json.dumps(unread), encoding='utf-8')
+    choose(TMP / 'unread.json'); ok('Kindle：沒有閱讀進度時會說明', '沒有提供閱讀進度' in g.locator('.card').inner_text()); shot('44-匯入Kindle')
+    g.set_viewport_size(dict(width=320, height=640))
+    for s in ('kobo', 'kindle-jp'):
+        g.goto(URL + f'/import?from={s}'); g.wait_for_selector('ol'); choose(TMP / ('Kobo.sqlite' if s == 'kobo' else 'unread.json')); g.click('.booklist summary'); g.wait_for_timeout(300)
+        width = g.evaluate('document.documentElement.scrollWidth'); ok(f'匯入：320px 不會橫向捲動 {s}', width == 320, width)
+    shot('45-匯入窄畫面'); ok('匯入：沒有主控台錯誤', errors == [], errors or '')
+    ctx.close()
 
 
 def test_update(browser):
@@ -513,7 +615,7 @@ def test_wide(browser):
     ok('寬：設定在側邊，換主題時藏書還在後面', g.locator('.shelf > li').count() == 3 and g.evaluate('document.documentElement.dataset.palette') == 'rikyu' and box('.page')['width'] < 500); shot('22-寬設定')
     g.mouse.click(700, 500); g.wait_for_selector('.page', state='detached'); ok('寬：點旁邊就關閉設定，不會點到後面', 'book=' not in g.url)
     g.goto(URL + '/settings'); g.wait_for_selector('.page .themes'); ok('寬：直接開設定網址也是側邊面板', g.locator('main.library').count() == 1)
-    g.click('.page >> text=匯入讀墨書櫃'); g.wait_for_selector('.page', state='detached'); ok('寬：從設定到匯入', g.url.endswith('/import'))
+    g.click('.page >> text=匯入電子書'); g.wait_for_selector('.page', state='detached'); ok('寬：從設定到匯入', g.url.endswith('/import'))
 
     # 系列：左邊選，右邊列書
     g.goto(URL + '/?view=series'); g.wait_for_selector('.tree button')
@@ -796,6 +898,7 @@ if __name__ == '__main__':
             test_organize(browser)
             test_cover(browser)
             test_loading(browser)
+            test_import(browser)
             test_wide(browser)
             test_app(browser, test_exporter(browser))
         print('全部通過')

@@ -55,7 +55,12 @@ export interface TagRow { name: string; count: number }
 /** 修改現有的一組：只送有變動的成員。aliases 是自己輸入的別名 */
 export interface Edit { name: string; add: string[]; remove: string[]; aliases: string[] }
 export interface Suggestion { workA: string; titleA: string; infoA: string; workB: string; titleB: string; infoB: string }
-export interface ImportItem { externalId: string; title: string; type: string; status: Status; authors: Credit[] }
+/** 和後端的代號相同。美國和日本的 Kindle 是不同的書櫃，當成兩個平台 */
+export type ImportSource = 'readmoo' | 'kobo' | 'kindle-us' | 'kindle-jp'
+export interface ImportItem {
+  externalId: string; title: string; type: string; status: Status; authors: Credit[]
+  publisher?: string; isbn?: string; series?: string; seriesNo?: number | null; coverUrl?: string | null; finishedOn?: string | null
+}
 export interface ImportResult { added: number; attached: number; updated: number; unchanged: number }
 export interface BookInput {
   isbn: string; title: string; authors: Credit[]; publisher: string; series: string; seriesNo: number | null
@@ -136,7 +141,7 @@ export const api = {
   linkWorks: (workIds: string[]) => call<void>('POST', '/works/link', { workIds }),
   splitBook: (bookId: string) => call<void>('POST', `/books/${bookId}/split`),
   suggestions: () => call<Suggestion[]>('GET', '/works/suggestions'),
-  importReadmoo: (items: ImportItem[]) => call<ImportResult>('POST', '/import/readmoo', { items }),
+  importBooks: (source: ImportSource, items: ImportItem[]) => call<ImportResult>('POST', `/import/${source}`, { items }),
   series: () => call<SeriesRow[]>('GET', '/series'),
   groupSeries: (ids: string[], mainName: string | null) => call<void>('POST', '/series/group', { ids, mainName }),
   mergeSeries: (ids: string[], name: string) => call<void>('POST', '/series/merge', { ids, name }),
@@ -152,7 +157,7 @@ export const api = {
   editGroup: (id: string, e: Edit) => call<void>('PUT', `/publishers/groups/${id}`, e),
 }
 
-export const platforms = ['Readmoo 讀墨', 'Kobo', 'Kindle', 'Google Play 圖書', '博客來', '檔案']
+export const platforms = ['Readmoo 讀墨', 'Kobo', 'Kindle 美國', 'Kindle 日本', 'Google Play 圖書', '博客來', '檔案']
 export const groupLabel = (name: string) => (name.endsWith('集團') ? name : `${name}集團`)
 /** 自己上傳的封面，不是來源網站的 */
 export const isUploaded = (url: string | null | undefined) => !!url?.startsWith('/api/covers/')

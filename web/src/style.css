@@ -118,6 +118,12 @@ legend { font-size: .875rem; color: var(--muted); padding: 0; margin-bottom: .25
 .pairs button { justify-self: start; }
 .check { display: flex; align-items: center; gap: .5rem; font-size: 1rem; color: var(--ink); }
 ol { margin: .5rem 0; padding-left: 1.5rem; display: grid; gap: .625rem; }
+ol code { display: block; margin-top: .25rem; padding: .375rem .5rem; border: 1px solid var(--line); border-radius: .375rem; background: var(--panel); overflow-wrap: anywhere; user-select: all; }
+.booklist summary { color: var(--accent); cursor: pointer; padding: .625rem 0; }
+.booklist ul { display: block; margin: 0; padding: 0; list-style: none; max-height: 24rem; overflow-y: auto; }
+.booklist li { overflow-wrap: anywhere; }
+.booklist input { flex: none; }
+.booklist .sub { display: block; }
 .plain li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
 .entries li { padding: 0; }
 .entries li > * { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .75rem; width: 100%; padding: .625rem 0; }
@@ -314,7 +320,8 @@ dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .7
 
   /* 新增、匯入：兩欄並排 */
   main.columns { max-width: 72rem; grid-template-columns: minmax(20rem, 5fr) 6fr; gap: 1.25rem 2.5rem; align-items: start; }
-  .columns > .bar, .columns > .hint { grid-column: 1 / -1; }
+  .columns > .bar, .columns > .hint, .columns > .from { grid-column: 1 / -1; }
+  .from { grid-template-columns: repeat(4, 1fr); max-width: 44rem; width: 100%; }
 }
 
 @media (min-width: 1400px) {

@@ -13,7 +13,7 @@ public sealed record TitleInput(string? Alias);
 public sealed record RenameTagInput(string? Name, string? NewName);
 public sealed record LinkWorksInput(Guid[] WorkIds);
 public sealed record ImportItem(string ExternalId, string Title, AuthorInput[]? Authors, string? Publisher, string? Isbn, string? PubDate,
-    string? CoverUrl, string? Series, string? Status, string? FinishedOn);
+    string? CoverUrl, string? Series, decimal? SeriesNo, string? Status, string? FinishedOn);
 public sealed record ImportInput(ImportItem[] Items);
 
 public sealed class SuggestionRow
@@ -38,6 +38,11 @@ public sealed class ImportResult
 public static class WorkEndpoints
 {
     private const int MaxImport = 5000;
+    /// <summary>來源代號和持有版本上顯示的平台。代號存在資料庫裡，用來認出匯入過的書，不能改。</summary>
+    private static readonly Dictionary<string, string> ImportPlatforms = new()
+    {
+        ["readmoo"] = "Readmoo 讀墨", ["kobo"] = "Kobo", ["kindle-us"] = "Kindle 美國", ["kindle-jp"] = "Kindle 日本",
+    };
     private const int MaxTag = 50;
 
     public static void MapWorks(this RouteGroupBuilder api)
@@ -128,11 +133,12 @@ public static class WorkEndpoints
 
         api.MapGet("/works/suggestions", async (AppDb db, CancellationToken ct) => Results.Ok(await SuggestAsync(db, null, ct)));
 
-        api.MapPost("/import/readmoo", async (ImportInput r, AppDb db, CancellationToken ct) =>
+        api.MapPost("/import/{source}", async (string source, ImportInput r, AppDb db, CancellationToken ct) =>
         {
+            if (!ImportPlatforms.TryGetValue(source, out var platform)) return Results.NotFound();
             if (r.Items.Length > MaxImport) return Results.Problem($"一次最多匯入 {MaxImport} 本", statusCode: 400);
             var payload = JsonSerializer.Serialize(Clean(r.Items));
-            var result = await db.Database.SqlQuery<ImportResult>($"select * from import_books('readmoo', 'Readmoo 讀墨', {payload}::jsonb)").ToListAsync(ct);
+            var result = await db.Database.SqlQuery<ImportResult>($"select * from import_books({source}, {platform}, {payload}::jsonb)").ToListAsync(ct);
             return Results.Ok(result[0]);
         });
     }
@@ -169,6 +175,7 @@ public static class WorkEndpoints
                 .Select(a => new { name = a.Name.Trim(), role = string.IsNullOrWhiteSpace(a.Role) ? "著" : a.Role.Trim() }).Distinct(),
             publisher = i.Publisher?.Trim() ?? "",
             series = i.Series?.Trim() ?? "",
+            seriesNo = i.SeriesNo is >= 0 and < 1_000_000 ? i.SeriesNo : null,
             pubDate = i.PubDate?.Trim() ?? "",
             coverUrl = Uri.TryCreate(i.CoverUrl, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps ? i.CoverUrl : null,
             status = i.Status is "reading" or "finished" ? i.Status : "unread",

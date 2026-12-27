@@ -6,7 +6,7 @@
   </picture>
 </h1>
 
-A book catalogue for one person and their family and friends. Scan an ISBN with a phone to add a book. Several pen names can be marked as the same person, several publisher names as the same company, and publishers can belong to a group. Track reading status, link different editions of the same book, and import a Readmoo (讀墨) library.
+A book catalogue for one person and their family and friends. Scan an ISBN with a phone to add a book. Several pen names can be marked as the same person, several publisher names as the same company, and publishers can belong to a group. Track reading status, link different editions of the same book, and import a Readmoo (讀墨), Kobo or Kindle library.
 
 | Part | Technology | Location |
 |---|---|---|
@@ -35,7 +35,7 @@ cd web && npm ci && npm run build
 
 ### 2. Neon
 
-Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sql`, `db/002_app_role.sql` (replace the password in it first, and do not commit that change), `db/003_reading_and_editions.sql`, `db/004_series_tree.sql`, `db/005_tags_and_series_merge.sql`, `db/006_main_series.sql`, `db/007_copy_note.sql`, `db/008_groups_and_sharing.sql`, `db/009_books_without_series.sql`, `db/010_filter_by_sharing.sql` and `db/011_cover_per_copy.sql`, in that order. Then add yourself to the allowlist:
+Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sql`, `db/002_app_role.sql` (replace the password in it first, and do not commit that change), `db/003_reading_and_editions.sql`, `db/004_series_tree.sql`, `db/005_tags_and_series_merge.sql`, `db/006_main_series.sql`, `db/007_copy_note.sql`, `db/008_groups_and_sharing.sql`, `db/009_books_without_series.sql`, `db/010_filter_by_sharing.sql`, `db/011_cover_per_copy.sql` and `db/012_import_series_no.sql`, in that order. Then add yourself to the allowlist:
 
 ```sql
 insert into app_user (email, is_admin) values ('<your Gmail, lowercase>', true);
@@ -162,9 +162,16 @@ pg_restore --no-owner --dbname='<owner URL of the new database>' db.dump
 
 `fuguruma_app` is a database role and is not part of the backup. Before restoring to a new Neon project, run the first statement of `db/002_app_role.sql` (`create role`). When restoring outside Neon, two errors saying that role `neon_superuser` does not exist are expected and harmless.
 
-## Importing a Readmoo library
+## Importing ebooks
 
-Readmoo has no public export feature. The app's "匯入讀墨" (import Readmoo) page provides a bookmarklet (`web/public/readmoo-export.js`). Run it on your library page while signed in. It reads the library cache that the Readmoo web app keeps in the browser and downloads it as JSON, which you then upload here.
+The "匯入電子書" (import ebooks) page supports Readmoo, Kobo, Kindle US and Kindle Japan. Each needs a computer, and shows the books it found before saving. Kobo and Kindle were built from public documentation and have not been tried with a real library. See [docs/data-sources.md](docs/data-sources.md).
+
+- **Kobo**: pick the desktop app's `Kobo.sqlite`. It is read in the browser and not uploaded.
+- **Kindle**: a bookmarklet (`web/public/kindle-export.js`) on `read.amazon.com` or `read.amazon.co.jp` downloads the list as JSON. Amazon provides no ISBN, so matching with paper books is by title.
+
+### Readmoo
+
+Readmoo has no public export feature. The page provides a bookmarklet (`web/public/readmoo-export.js`). Run it on your library page while signed in. It reads the library cache that the Readmoo web app keeps in the browser and downloads it as JSON, which you then upload here.
 
 - It does not read passwords or sign-in credentials, send requests, or touch book files.
 - Imports can be repeated. Books are matched by Readmoo library ID, so there are no duplicates. Reading status only moves forward, never back.

@@ -246,6 +246,15 @@ No publicly available API was found. Instead, the user runs a bookmarklet on the
 - Crawling or signing in on the user's behalf was ruled out, because it means storing their credentials and breaks easily.
 - Risk: this is an internal Readmoo format and may stop working after a redesign. The terms of service page could not be opened at the time. **Check it for restrictions before use.**
 
+## Kobo and Kindle import
+
+- **Kobo's file is read in the browser, never uploaded.** Only the book list is sent. SQLite as wasm (sql.js, about 690 KB) loads only when such a file is picked and is left out of the offline cache. Rejected: reading it on the server, because it holds highlights and account data.
+- **Kindle uses a bookmarklet, like Readmoo, but sends requests**: the page's own library query, on the same site, one page at a time. It handles no passwords or tokens.
+- **The two Kindle sites are two platforms** (`kindle-us`, `kindle-jp`), because they are separate libraries. The same book in both gives two copies.
+- **The file decides the platform**, not the chosen tab, so a wrong choice does no harm.
+- **Books that were not clearly bought are not imported unless ticked**: subscriptions, loans, the user's own files, audiobooks, magazines and anything unknown. Every book can also be unticked in a list. Neither format could be checked with a real library, so the user sees what was read before anything is saved.
+- **The series number is only written for new books** (`012`), so importing again never overwrites a number the user changed.
+
 ## Name
 
 Process: Greek and Roman mythology → other mythologies → excluding Chinese mythology → checking for name clashes → Fuguruma.

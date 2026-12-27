@@ -65,26 +65,56 @@ The format was worked out with reference to the open source project [tarrragon/b
 
 A complete fake data sample is in `readmoo_store()` in `web/tests/smoke.py`.
 
+## Kobo
+
+`web/src/kobo.ts` reads the desktop app's `Kobo.sqlite`, or `KoboReader.sqlite` from an e-reader, in the browser with sql.js. The file is never uploaded, because it also holds highlights and account data. **Built from public documentation and tested with a made-up file only.**
+
+- Windows path `%LOCALAPPDATA%\Kobo\Kobo Desktop Edition\Kobo.sqlite`, macOS `~/Library/Application Support/Kobo/Kobo Desktop Edition/Kobo.sqlite`.
+- Table `content`, `ContentType` 6 with an empty `BookID` is a book. Columns differ between versions, so missing ones are skipped.
+- `Accessibility` as in [calibre's Kobo driver](https://github.com/kovidgoyal/calibre/blob/master/src/calibre/devices/kobo/driver.py), which is written for e-readers. Whether the desktop app uses the same values is unknown.
+
+| `Accessibility` | Meaning | Here |
+|---|---|---|
+| 1, 2 | Bought, also when not downloaded | Imported. Audiobooks (by `MimeType`) only when ticked |
+| 8, 9 | Kobo Plus, library loan (OverDrive) | Only when ticked |
+| -1 | The user's own file, or a deleted one when `IsDownloaded` is false | Only when ticked, deleted ones never |
+| 4, 6 | Recommendation, preview | Never |
+| Anything else | Unknown | Only when ticked |
+
+- `ReadStatus` 0 is unread, 1 and 3 reading, 2 finished. The finished date is `LastTimeFinishedReading`, or `DateLastRead` without it.
+- `Attribution` holds all authors in one text. It is split at `&`, `;`, `、` and commas, and every name gets the role 著. How Kobo writes several authors or a translator is not documented.
+- A file in WAL mode cannot be opened from memory, so two header bytes are changed in the copy in memory. Changes still in `Kobo.sqlite-wal` are missing, hence the instruction to close the app first.
+- Covers: `https://cdn.kobo.com/book-images/{ImageId}/353/569/90/False/cover.jpg`, checked with a public book on 2026-12-27.
+- Not chosen: `kobodl` signs in by pretending to be an e-reader. It needs the user's account token, which this app should not handle.
+
+## Kindle
+
+`web/public/kindle-export.js` runs on `read.amazon.com` or `read.amazon.co.jp`. The two are separate libraries and are imported as separate platforms. **Built from public scripts and tested with made-up responses only.**
+
+- `GET /kindle-library/search?query=&libraryType=BOOKS&sortType=recency&querySize=50`, then `paginationToken` until none is returned. Results are in `itemsList`. It is the query the page itself uses, not a public interface, and the scripts found are from 2021 to 2023.
+- Fields: `asin`, `title`, `authors` (one text such as `甲:乙:`, usually inside an array), `productUrl` (the cover), `percentageRead`, `resourceType` (`EBOOK`, `EBOOK_SAMPLE`), `originType` (`PURCHASE`, `PRIME`, others not documented). **No ISBN, publisher, series or finished flag.**
+- 95% or more counts as finished. One user reported that `percentageRead` is always 0, and the published sample items also show 0. Every book then arrives as unread. The page says so.
+- Samples are never imported. Books with another origin than `PURCHASE` only when ticked.
+- With an English interface titles end in "(Japanese Edition)" and the like. Only languages are removed, "(Illustrated Edition)" stays.
+- The terms of Amazon and Kobo could not be opened by a script on 2026-12-27 (503 and 403). Amazon's general terms are believed to restrict robots and data extraction tools, which was not checked. **Read them before using the script.**
+
+Both importers offer 「複製檢查資訊」, which copies column or field names and counts without titles, authors or account data. A family member can send that text when something is read wrongly. Never ask for the database file itself.
+
 ## Other ebook stores (not built)
 
-Researched on 2026-12-24 from public documentation and open source code only. **Nothing here was tried with a real account.** No store offers an official way to export a book list except where noted.
+Researched on 2026-12-24 from public documentation and open source code only. **Nothing here was tried with a real account.**
 
 | Store | Way in | Fields | Feasibility |
 |---|---|---|---|
-| Kobo | Pick the desktop app's `Kobo.sqlite` (or `KoboReader.sqlite` from an e-reader) and read it in the browser | Title, author, publisher, ISBN, series and number, reading status, last read date | High |
-| Kindle | Script run on `read.amazon.com`, like the Readmoo one | ASIN, title, authors, percentage read. **No ISBN or publisher** | High, but the format has changed several times |
 | Google Play | Books API with the user's permission: shelf 7 "My eBooks", shelf 1 "Purchased", shelf 4 "Have Read" | Everything in a Google Books volume, usually with ISBN | Medium: documented, but whether it lists all purchases is unknown |
 | 博客來 | Script on the web bookshelf. Open source downloaders use `appapi-ebook.books.com.tw`, but none of them lists the shelf | Unknown | Unknown until someone looks at a real shelf |
 | BOOK☆WALKER Taiwan, HyRead, Pubu | Script on the web bookshelf | Unknown | Unknown, no working example found |
 | Apple Books | `BKLibrary-*.sqlite` on a Mac, table `ZBKLIBRARYASSET` | Title, author, series, finished | Mac only |
 
-- **Kobo**: Windows path `%LOCALAPPDATA%\Kobo\Kobo Desktop Edition\Kobo.sqlite`, macOS `~/Library/Application Support/Kobo/Kobo Desktop Edition/Kobo.sqlite`. Table `content`, `ContentType = 6` is a book. `ReadStatus` 0 is unread, 1 and 3 reading, 2 finished. The table also holds previews and store recommendations; which `Accessibility` values mean "bought" must be checked with a real file. Reading it in the browser needs SQLite as wasm, served from this site. The database also holds highlights and account data, so do not upload the whole file.
-- **Kobo, not chosen**: `kobodl` signs in by pretending to be an e-reader and can export the library as JSON. It needs the user's account token, which this app should not handle.
-- **Kindle**: `GET /kindle-library/search?query=&libraryType=BOOKS&sortType=recency&querySize=50`, then `paginationToken`. Results are in `itemsList`. There is no finished flag, so "finished" would be a guess from the percentage.
 - **Google Play**: needs an extra OAuth scope, asked for only when importing. Check whether Google then requires app verification.
-- `import_books` already takes a source and a platform, so another store needs no database change. `ImportView` and `/import/readmoo` are the parts tied to Readmoo.
+- Another store needs an entry in `ImportPlatforms` (API) and `sources` (`web/src/importers.ts`), but no database change.
 
-Sources: [Kobo schema](https://ogkevin.github.io/kobo.koplugin/dev/database/kobo/01-schema.html), [Kobo desktop paths](https://community.obsidian.md/plugins/kobo-note-sync), [kobodl](https://github.com/subdavis/kobo-book-downloader), [Kindle script](https://gist.github.com/usayamadx/9c638d9b70bc714d6dd6043fcd54085f), [Google Books API](https://developers.google.com/books/docs/v1/using), [books-dl](https://github.com/tinidoooooooog/books-dl), [Apple Books](https://ryneandal.github.io/2026/05/07/exporting-book-metadata-from-apple-books)
+Sources: [Kobo schema](https://ogkevin.github.io/kobo.koplugin/dev/database/kobo/01-schema.html), [Kobo desktop paths](https://community.obsidian.md/plugins/kobo-note-sync), [kobodl](https://github.com/subdavis/kobo-book-downloader), [Kindle script](https://gist.github.com/usayamadx/9c638d9b70bc714d6dd6043fcd54085f), [Kindle Japan with sample items](https://gist.github.com/kemsakurai/9d4290497d561aeef987c2bdf2d9a3fb), [Google Books API](https://developers.google.com/books/docs/v1/using), [books-dl](https://github.com/tinidoooooooog/books-dl), [Apple Books](https://ryneandal.github.io/2026/05/07/exporting-book-metadata-from-apple-books)
 
 ## Sources not integrated yet
 
