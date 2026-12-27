@@ -1,16 +1,17 @@
 # Bibliographic and import sources
 
-Researched on 2026-12-23. Formats, quotas and terms of external services change, so check again before starting work.
+Researched on 2026-12-23, more NCL and publisher data on 2026-12-28. Formats, quotas and terms of external services change, so check again before starting work.
 
 NCL is Taiwan's National Central Library (國家圖書館).
 
 ## Lookup order
 
-`LookupService`: cache → NCL SQLite → Google Books → Open Library. Later sources only fill in fields missing from earlier ones. For books that come only from the holdings or NBINet files, Google Books provides the title and author and NCL the publisher, because library titles often lack the volume number. Nothing is cached when a book is not found or a source fails, so the next lookup tries again. The cache lasts 180 days, or one day when the author or publisher is missing, so that gaps can be filled later. Open Library is asked only when the author, publisher or cover is still missing.
+`LookupService`: cache → NCL SQLite → publisher catalogue (城邦) → Google Books → Open Library. Later sources only fill in fields missing from earlier ones, and add a translator or illustrator when an earlier source has none (`AuthorText.Merge`). Raise `LookupService.Format` when lookup results change, so that older cache entries are looked up again. For books that come only from the holdings or NBINet files, Google Books provides the title and author and NCL the publisher, because library titles often lack the volume number. Nothing is cached when a book is not found or a source fails, so the next lookup tries again. The cache lasts 180 days, or one day when the author or publisher is missing, so that gaps can be filled later. Open Library is asked only when the author, publisher or cover is still missing.
 
 | Source | State | Used for |
 |---|---|---|
 | NCL monthly CSV | In use | New books in Taiwan since 2024-01 |
+| 城邦 catalogue | Written, tested with the real file | 城邦 and 尖端 books of any year, translators, original titles |
 | Google Books | Written, parser tested with sample data | Covers, older books, foreign books |
 | Open Library | Written, parser tested with sample data | Foreign books |
 | Readmoo library | Written, **never tested with a real account** | Ebooks |
@@ -28,9 +29,29 @@ NCL is Taiwan's National Central Library (國家圖書館).
 - Older URL pattern: `https://isbn.ncl.edu.tw/NEW_ISBNNet/opendata/{YYYYMM}_isbn.csv`. On the first run, use `--legacy-from 202401` to fetch these.
 - The number and order of columns vary from year to year, so columns are always matched by header: `ISBN`, `申請書名` (title), `作者` (author), `出版機構` (publisher), `預訂出版日` (planned publication date). Accepted alternatives are in `HEADERS` in `build_ncl.py`.
 - **There is no series field.** The author field mixes roles such as author, translator and illustrator, which `AuthorText.Parse` separates.
+- Optional columns, not in every month: `建議上架分類` and `關鍵字` (漫畫, 輕小說, 小說), `分級註記` (限制級), `資料類型` (ebooks), `其他裝訂方式` (kept only for special editions such as 平裝首刷限定版). They are used for suggestions in the form. Records from a file without them keep what they had.
 - About 143,000 records since 2024-01. This figure comes from another developer's notes.
 
 GitHub's machines can reach both NCL and data.gov.tw. If that ever changes, download the files by hand and import them with `--files a.csv b.csv`.
+
+## 城邦 catalogue
+
+`tools/cite`, table `catalog_book` (`013`), workflow `cite-monthly.yml`.
+
+- <https://www.cite.com.tw/download/all_catalog.xls>, linked from the home page, no sign-in, 32 MB. `robots.txt` does not cover it. The site's footer says 版權所有，禁止轉載, so **the data goes only into the private database, is only shown to signed-in users, one ISBN at a time, and must never be in git, an image, an artifact or a log**. The descriptions are not read at all.
+- One sheet each for 城邦, 尖端漫畫, 尖端圖書, 格林, 商業週刊 and Smart智富, all with different headers. 21,466 ISBNs on 2026-12-28, of which about 15,350 are not in the NCL file. 5.3 MB in Postgres.
+- Dates are Excel serial numbers, `20160106`, `11511` or `115.11.12` (Republic of China years).
+- Several names share one cell, split by `;`, `/`, `、`, commas or a new line. A name in Latin letters on a new line after a Chinese one is the same person.
+- 尖端 has no role column. Light novels are always "author / illustrator", so the second name becomes 繪. For comics the order is not reliable and both stay 著.
+- Translators: 3,799 books, nearly all from the 城邦 sheet. 尖端 lists none.
+- Barcodes starting with 4717 are box sets without an ISBN and are skipped.
+
+## Translators
+
+- **NCL monthly list**: most translated books since 2024 have one. `AuthorText.Parse` finds one in 63,424 of the 63,566 author fields that contain 譯 (2026-12-28).
+- **城邦**: see above. **Readmoo**: imported with its role.
+- **Google Books and Open Library** do not say who did what. **NBINet and holdings files** almost never list translators.
+- So comics and light novels from 角川, 東立, 青文 and 尖端 before 2024 have no source for the translator. In the owner's 26 older translated paper books, 4 were found.
 
 ## Google Books
 
@@ -117,6 +138,18 @@ Researched on 2026-12-24 from public documentation and open source code only. **
 Sources: [Kobo schema](https://ogkevin.github.io/kobo.koplugin/dev/database/kobo/01-schema.html), [Kobo desktop paths](https://community.obsidian.md/plugins/kobo-note-sync), [kobodl](https://github.com/subdavis/kobo-book-downloader), [Kindle script](https://gist.github.com/usayamadx/9c638d9b70bc714d6dd6043fcd54085f), [Kindle Japan with sample items](https://gist.github.com/kemsakurai/9d4290497d561aeef987c2bdf2d9a3fb), [Google Books API](https://developers.google.com/books/docs/v1/using), [books-dl](https://github.com/tinidoooooooog/books-dl), [Apple Books](https://ryneandal.github.io/2026/05/07/exporting-book-metadata-from-apple-books)
 
 ## Sources not integrated yet
+
+Bulk downloads checked on 2026-12-28 against 953 books of a real library:
+
+| Source | Result |
+|---|---|
+| NCL 新書分類目錄 (PDF, from 2025-01) | Same books as the monthly list. Series for about 10%, mostly publisher labels. Not used |
+| data.gov.tw, all 52,959 datasets searched, 22 downloaded | 35215 (文化部) has 63,739 other ISBNs but none of ours, 9668 (科工館) has 3. None added |
+| `isbn.ncl.edu.tw` | `robots.txt` bans AI crawlers from the whole site. Only the open data files listed on data.gov.tw are used. Batch download by hand: 50 ISBNs at a time |
+| 角川 | The terms forbid use without permission. **Ask first** |
+| 東立, 青文 | Book pages have ISBN and translator, but no search by ISBN was found |
+| 河圖, 蓋亞 | No site found, not checked |
+| Open Library dump | 9.2 GB, few Chinese books |
 
 ### NCL holdings and NBINet CSV files (open data)
 

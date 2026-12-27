@@ -106,7 +106,7 @@ def api(route):
         return route.fulfill(json=dict(isAdmin=True)) if signed_in else route.fulfill(status=401, body='')
     if path.startswith('/lookup'):
         return route.fulfill(json=dict(isbn=path.split('/')[-1], owned=state.get('owned'), ownedKinds=['paper'] if state.get('owned') else [], peers=['小明'] if sharing['peers'] else [], info=dict(title='山徑筆記', authors=[dict(name='陳志文', role='著')],
-                                       publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館', series=[dict(name='山徑', no=3), dict(name='綠野文庫', no=None)])))
+                                       publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館', **state.get('extra', dict(originalTitle='', category='', restricted=False, binding='', ebook=False)), series=[dict(name='山徑', no=3), dict(name='綠野文庫', no=None)])))
     if path.startswith('/similar/'):
         return route.fulfill(json=dict(title=None, items=[]))
     if path.startswith('/books?'):
@@ -373,6 +373,20 @@ def test_group(browser):
     g.goto(URL + '/scan'); g.fill('[aria-label=ISBN]', ISBN); g.click('text=查詢'); g.wait_for_selector('.card'); ok('新增：提醒群組裡誰也有', g.locator('.notice:has-text("小明也有這本")').count() == 1)
     g.locator('.card .share').scroll_into_view_if_needed(); g.screenshot(path=str(SHOTS / '46-新增時開放.png'))
     g.click('.card .share label >> nth=1'); g.click('.card .primary'); g.wait_for_selector('.card', state='detached'); ok('新增：一起送出開放設定', next(b for m, p, b in reversed(sent) if p == '/books')['share'] == 'open')
+
+    # 書目查得到的原文書名、分類、分級和裝訂。別名會先填好，其他只是建議
+    state['extra'] = dict(originalTitle='Notes from the Trail', category='漫畫', restricted=True, binding='平裝首刷限定版', ebook=False)
+    g.goto(URL + '/scan'); g.fill('[aria-label=ISBN]', ISBN); g.click('text=查詢'); g.wait_for_selector('.card')
+    ok('新增：原文書名先填成別名', g.locator('.card .taglist li:has-text("Notes from the Trail")').count() == 1)
+    ok('新增：標籤、分級和裝訂不會自動套用', g.locator('.card [aria-label="拿掉標籤 漫畫"]').count() == 0 and g.locator('.card .share input >> nth=0').is_checked() and g.input_value('.card input[placeholder^="錯印版"]') == '')
+    g.locator('.card [aria-label="這個 ISBN 的裝訂"]').scroll_into_view_if_needed(); g.screenshot(path=str(SHOTS / '62-書目的建議.png'))
+    g.click('.card [aria-label="加上標籤 漫畫"]'); g.click('.card >> text="平裝首刷限定版"'); g.click('.card >> text=不開放給群組'); g.wait_for_timeout(100)
+    ok('新增：用過的建議會消失', g.locator('.card [aria-label="建議的標籤"], .card [aria-label="這個 ISBN 的裝訂"], .card >> text=不開放給群組').count() == 0)
+    g.set_viewport_size(dict(width=320, height=640)); width = g.evaluate('document.documentElement.scrollWidth'); g.screenshot(path=str(SHOTS / '63-書目的建議320.png'), full_page=True); ok('新增：書目的建議 320px 不會橫向捲動', width == 320, width); g.set_viewport_size(dict(width=390, height=844))
+    g.click('.card .primary'); g.wait_for_selector('.card', state='detached'); b = next(b for m, p, b in reversed(sent) if p == '/books')
+    ok('新增：送出採用的建議', (b['aliases'][0], b['tags'], b['copyNote'], b['share']) == ('Notes from the Trail', ['漫畫'], '平裝首刷限定版', 'closed'), b)
+    state['extra'] = dict(originalTitle='', category='', restricted=False, binding='', ebook=True); g.goto(URL + '/scan'); g.fill('[aria-label=ISBN]', ISBN); g.click('text=查詢'); g.wait_for_selector('.card')
+    ok('新增：電子書的 ISBN 先選電子書', g.locator('.card input[value=ebook]').is_checked() and g.locator('.card >> text=這本是限制級').count() == 0); state.pop('extra')
 
     g.set_viewport_size(dict(width=1440, height=900)); g.goto(URL + '/?q=' + quote('星海') + '&book=w8'); g.wait_for_selector('.owner'); g.wait_for_selector('text=小明的書，只能看'); g.wait_for_timeout(200)
     ok('群組：電腦版篩選排成兩列，選項沒有被切掉', fits() and len({round(b['y']) for b in (x.bounding_box() for x in g.locator('.filters label').all())}) == 2 and g.locator('.filters select').last.bounding_box()['width'] > 110); g.screenshot(path=str(SHOTS / '47-群組電腦版.png'))

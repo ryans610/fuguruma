@@ -15,3 +15,7 @@ appsettings.*.local.json
 *.gpg
 .neon
 .wrangler/
+# 出版社目錄不是開放資料，不能進公開 repo
+*.xls
+tools/cite/*.csv
+tools/cite/.venv/

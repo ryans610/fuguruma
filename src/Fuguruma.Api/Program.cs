@@ -39,6 +39,7 @@ builder.Services.AddHttpClient<OpenLibrary>(c =>
     c.Timeout = TimeSpan.FromSeconds(6);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("Fuguruma/0.1");
 });
+builder.Services.AddScoped<PublisherCatalog>();
 builder.Services.AddScoped<LookupService>();
 
 var app = builder.Build();

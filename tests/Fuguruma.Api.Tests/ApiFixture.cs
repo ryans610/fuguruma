@@ -25,7 +25,7 @@ namespace Fuguruma.Api.Tests;
 public sealed class ApiFixture : IAsyncLifetime
 {
     public const string Origin = "https://fuguruma.example";
-    public const long NclIsbn = 9789571234564, CatalogIsbn = 9789571234571, VolumeIsbn = 9789571234588;
+    public const long NclIsbn = 9789571234564, CatalogIsbn = 9789571234571, VolumeIsbn = 9789571234588, ExtraIsbn = 9789571234595;
 
     private static readonly string Admin = Environment.GetEnvironmentVariable("FUGURUMA_TEST_DB")
         ?? "Host=localhost;Username=postgres;Password=test;Database=postgres";
@@ -59,10 +59,13 @@ public sealed class ApiFixture : IAsyncLifetime
             await using var cmd = ncl.CreateCommand();
             cmd.CommandText = $"""
                 create table book (isbn integer primary key, title text not null, author text not null, publisher text not null, pub_date text not null,
-                  series text not null default '', rank integer not null default 0);
-                insert into book values ({NclIsbn}, '國圖的書', '某作者著; 某譯者譯', '國圖出版社', '2025-01', '書系甲; 書系乙 ; 8', 0),
-                  ({CatalogIsbn}, '編目的書', '', '國圖出版社', '2020', '書系丙', 1),
-                  ({VolumeIsbn}, '飛龍騎士= Dragon knight (第7冊)', '某作者作', '國圖出版社', '2026-01', '', 0);
+                  series text not null default '', rank integer not null default 0,
+                  category text not null default '', rating text not null default '', medium text not null default '', binding text not null default '');
+                insert into book (isbn, title, author, publisher, pub_date, series, rank) values ({NclIsbn}, '國圖的書', '某作者著; 某譯者譯', '國圖出版社', '2025-01', '書系甲; 書系乙 ; 8', 0),
+                  ({CatalogIsbn}, '編目的書', '某譯者譯', '國圖出版社', '2020', '書系丙', 1),
+                  ({VolumeIsbn}, '飛龍騎士= Dragon knight (第7冊)', '某作者作', '國圖出版社', '2026-01', '', 0),
+                  ({ExtraIsbn}, '有其他欄位的書', '某作者作', '國圖出版社', '2026-01', '', 0);
+                update book set category = '小說', rating = '限制級', binding = '平裝首刷限定版' where isbn = {ExtraIsbn};
                 """;
             await cmd.ExecuteNonQueryAsync();
         }

@@ -89,6 +89,17 @@ class T(unittest.TestCase):
         run("--out", self.d / "m.db", "--previous", self.d / "n.db", "--raw", self.raw)
         self.assertEqual(self.all("m.db", "title, author, publisher, pub_date, series, rank")[1], ("正式書名 (第1冊)", "戊著", "綠野", "2026-02", "書系", 0))
 
+    def test_extra_columns(self):
+        head = "申請書名,作者,出版機構,預訂出版日,ISBN,建議上架分類,分級註記,資料類型,其他裝訂方式,關鍵字\r\n"
+        self.put("monthly-202601-aaaaaaaa", head + f"漫畫,甲,青空,2026-01,{A},漫畫書,限制級,圖書,平裝首刷限定版,無\r\n輕小說,乙,青空,2026-01,{B},小說,普遍級,數位平台電子書,EPUB,輕小說\r\n大開本,丙,青空,2026-01,{C},考試用書,普遍級,圖書,25K平裝,\r\n")
+        run("--out", self.d / "n.db", "--raw", self.raw)
+        columns = "category, rating, medium, binding"
+        self.assertEqual(self.all(columns=columns), [("漫畫", "限制級", "", "平裝首刷限定版"), ("輕小說", "", "ebook", ""), ("", "", "", "")])
+        # 較早的月份沒有這些欄位，不能把已經有的清掉
+        self.put("monthly-202602-bbbbbbbb", NEW + f"漫畫,甲,青空,初版,2026-02,{A},1\r\n")
+        self.assertIn("這份檔案沒有：", run("--out", self.d / "m.db", "--previous", self.d / "n.db", "--raw", self.raw))
+        self.assertEqual(self.all("m.db", columns)[0], ("漫畫", "限制級", "", "平裝首刷限定版"))
+
     def test_newer_download_of_the_same_month_wins(self):
         self.put("monthly-202601-zzzzzzzz", NEW + f"舊書名,甲著,青空,初版,2026-01,{A},1\r\n", age=100)
         self.put("monthly-202601-aaaaaaaa", NEW + f"更正的書名,甲著,青空,初版,2026-01,{A},1\r\n")

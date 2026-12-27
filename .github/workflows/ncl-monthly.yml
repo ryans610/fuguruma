@@ -86,7 +86,7 @@ jobs:
       actions: write
     steps:
       - run: |
-          for workflow in ncl-monthly.yml backup.yml; do
+          for workflow in ncl-monthly.yml cite-monthly.yml backup.yml; do
             gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/enable"
           done
         env: { GH_TOKEN: '${{ secrets.GITHUB_TOKEN }}' }

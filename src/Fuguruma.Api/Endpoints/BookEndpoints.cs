@@ -61,11 +61,11 @@ public static class BookEndpoints
             return Results.Ok(new { isbn = n.ToString(), owned, ownedKinds, peers, info = await lookup.FindAsync(n, ct) });
         });
 
-        // 買書前檢查重複：同一本書的其他版本 ISBN 不同，改用書名找。先查包在映像檔裡的國圖書目，沒有才查外部網站（有快取）
-        api.MapGet("/similar/{isbn}", async (string isbn, AppDb db, NclIndex ncl, LookupService lookup, CancellationToken ct) =>
+        // 買書前檢查重複：同一本書的其他版本 ISBN 不同，改用書名找。先查國圖書目和出版社目錄，沒有才查外部網站（有快取）
+        api.MapGet("/similar/{isbn}", async (string isbn, AppDb db, NclIndex ncl, PublisherCatalog catalog, LookupService lookup, CancellationToken ct) =>
         {
             if (!Isbn.TryNormalize(isbn, out var n)) return Results.Problem("ISBN 格式不正確", statusCode: 400);
-            if ((await ncl.FindAsync(n, ct) ?? await lookup.FindAsync(n, ct)) is not { } info) return Results.Ok(new { title = (string?)null, items = Array.Empty<object>(), volumes = Array.Empty<decimal>() });
+            if ((await ncl.FindAsync(n, ct) ?? await catalog.FindAsync(n, ct) ?? await lookup.FindAsync(n, ct)) is not { } info) return Results.Ok(new { title = (string?)null, items = Array.Empty<object>(), volumes = Array.Empty<decimal>() });
             var wanted = TitleText.Parse(info.Title);
             var titles = await db.Database.SqlQuery<TitleRow>($"select * from visible_titles()").ToListAsync(ct);
             var rows = new List<BookRow>();

@@ -1,6 +1,6 @@
 # Status and next steps
 
-Last updated: 2026-12-27. Update this file whenever something is finished or verified.
+Last updated: 2026-12-28. Update this file whenever something is finished or verified.
 
 ## Verified
 
@@ -26,7 +26,7 @@ Last updated: 2026-12-27. Update this file whenever something is finished or ver
 | Readmoo export → import | **Simulated data**, 1,200 books, no duplicates on repeated import |
 | Kobo and Kindle (US and Japan) import | **Made-up Kobo file and Kindle responses** in `web/tests/smoke.py`, Chromium and WebKit, 2026-12-27. API and series number: `tests/Fuguruma.Api.Tests` and `db/tests/`, Postgres 16, 17 and 18 |
 | Backup: export, encrypt, decrypt, restore | A production backup downloaded from Google Drive was decrypted and restored to an empty Postgres 18 on 2026-12-26. Row counts of all 17 tables matched production, and as `fuguruma_app` only the owner sees the books |
-| Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. 004, 005 and 006 applied on 2026-12-24 with no book, copy or series assignment changed. 007 applied on 2026-12-26, all copies unchanged with an empty note. 008 applied on 2026-12-26, every existing table unchanged and nothing open to a group. 009, 010 and 011 applied on 2026-12-27, all existing data and every cover in the list unchanged. 012 applied the same day, all tables unchanged. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist, self-promotion to administrator, reading or joining groups and calling `work_sharing()` directly are all blocked |
+| Neon production database | 001, 002 and 003 applied on 2026-12-23, Postgres 18, administrator added. 004, 005 and 006 applied on 2026-12-24 with no book, copy or series assignment changed. 007 applied on 2026-12-26, all copies unchanged with an empty note. 008 applied on 2026-12-26, every existing table unchanged and nothing open to a group. 009, 010 and 011 applied on 2026-12-27, all existing data and every cover in the list unchanged. 012 applied the same day, all tables unchanged. Checked over a direct connection as `fuguruma_app`: other users and signed-out sessions see no books; writing as someone else, adding to the allowlist, self-promotion to administrator, reading or joining groups and calling `work_sharing()` directly are all blocked 013 applied on 2026-12-28, every existing table unchanged, `fuguruma_app` can read `catalog_book` but not write it |
 | Production site: Cloudflare Worker, Azure Container Apps, Neon | Set up by hand on 2026-12-24. The API answers through the Worker, signed-out requests get 401, and the administrator signed in with a real Google account. Container Apps pulled the public GHCR image without signing in. The owner also imported a real Readmoo library there. The owner looked up two books there on 2026-12-26: Google Books answered, one book was not found and one had no publisher, which led to the lookup changes in `WebSources.cs` |
 | `deploy.yml` | Full run on GitHub, 2026-12-24: tests, images, Azure sign-in through OIDC, and the new revision starts |
 | `/api` proxy in `web/worker.ts` | Run locally with `wrangler dev` in front of the real API: JSON, POST, the sign-in redirect, the callback as a page navigation, and the home page for other paths |
@@ -36,6 +36,7 @@ Last updated: 2026-12-27. Update this file whenever something is finished or ver
 
 ## Never verified
 
+- [ ] `cite-monthly.yml` and the new NCL columns in production. Tested locally: the real 城邦 file loaded into Postgres 18 with `load.sql` (first load, no change, one change, a file that is too small), and `tools/ncl` with handmade files. The new NCL columns need a run of `ncl-monthly.yml` with `rebuild`
 - [ ] Whether the Google Drive authorization lasts beyond 7 days (it expires if the consent screen is still in "Testing"). Check the scheduled backup of 2027-01-03. The schedule itself works, see above
 - [ ] Taking a cover photo on a real iPhone, and the 2K layout on a real screen
 - [ ] Groups with two real accounts. Only one person uses the production site so far, so sharing is covered by tests only

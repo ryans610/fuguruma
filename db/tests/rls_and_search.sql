@@ -319,6 +319,11 @@ do $$ begin
   perform * from work_sharing(array['00000000-0000-0000-0000-00000000000a'::uuid]);
   raise exception 'API 帳號竟然能直接問別人的設定';
 exception when insufficient_privilege then null; end $$;
+do $$ begin
+  perform 1 from catalog_book;
+  insert into catalog_book (isbn, title) values (9789571234564, '不能寫');
+  raise exception 'API 帳號竟然能改出版社目錄';
+exception when insufficient_privilege then null; end $$;
 select pg_temp.be('a');
 delete from author_share;
 

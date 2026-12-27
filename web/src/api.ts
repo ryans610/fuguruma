@@ -3,7 +3,13 @@ import { behind, updating } from './version'
 
 export type Kind = 'paper' | 'ebook'
 export interface Credit { name: string; role: string }
-export interface BookInfo { title: string; authors: Credit[]; publisher: string; pubDate: string; coverUrl: string | null; source: string; series: SeriesHint[] }
+export interface BookInfo { title: string; authors: Credit[]; publisher: string; pubDate: string; coverUrl: string | null; source: string; series: SeriesHint[]
+  originalTitle: string
+  /** 漫畫、輕小說、小說，其他是空字串 */
+  category: string
+  restricted: boolean
+  /** 特別的裝訂，例如「平裝首刷限定版」 */
+  binding: string; ebook: boolean }
 /** 可能的系列，集數不一定有 */
 export interface SeriesHint { name: string; no: number | null }
 /** default 是沒有另外設定 */

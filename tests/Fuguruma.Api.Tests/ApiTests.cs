@@ -3,6 +3,7 @@ using System.Text.Json;
 using Fuguruma.Api.Data;
 using Fuguruma.Core;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Fuguruma.Api.Tests;
@@ -1409,7 +1410,87 @@ public sealed class ApiTests(ApiFixture api)
         var info = (await (u with { Http = Clone(u, app) }).Get($"/api/lookup/{ApiFixture.CatalogIsbn}")).GetProperty("info");
         Assert.Equal(["編目的書 (3)", "國圖出版社", "2020"], new[] { "title", "publisher", "pubDate" }.Select(p => info.GetProperty(p).GetString()));
         Assert.Equal([("編目的書", 3m), ("書系丙", null)], Hints(info));
+        Assert.Equal([("甲", "著"), ("某譯者", "譯")], Credits(info));   // Google 不分職責，譯者用國圖的補
         Assert.False(info.TryGetProperty("fromCatalog", out _));
+    }
+
+    private static (string, string)[] Credits(JsonElement info) =>
+        [.. info.GetProperty("authors").EnumerateArray().Select(a => (a.GetProperty("name").GetString()!, a.GetProperty("role").GetString()!))];
+
+    private Task Catalog(long isbn, string title, string authors, string category = "", bool restricted = false) => api.ExecuteAsync(
+        $"insert into catalog_book values ({isbn}, '{title}', '{authors}', '尖端出版', '浮文字', '2020-05', 'Original', '{category}', {restricted})");
+
+    [Fact]
+    public async Task 出版社目錄補上譯者和原文書名()
+    {
+        var isbn = long.Parse(NewIsbn());
+        await Catalog(isbn, "目錄的書(03)", """[{"name":"某甲","role":"著"},{"name":"某乙","role":"譯"}]""", "輕小說", true);
+        await using var app = api.CreateApp(googleBooksKey: "fake");
+        app.Web.GoogleBooks = _ => $$"""{"items":[{"volumeInfo":{"title":"Mu lu","authors":["Mou Jia"],"publisher":"Jian duan","imageLinks":{"thumbnail":"http://example.com/a.jpg"},"industryIdentifiers":[{"identifier":"{{isbn}}"}]} }]}""";
+        var u = await api.UserAsync();
+        u = u with { Http = Clone(u, app) };
+        foreach (var _ in new[] { 1, 2 })   // 第二次是快取，欄位要一樣
+        {
+            var info = (await u.Get($"/api/lookup/{isbn}")).GetProperty("info");
+            Assert.Equal(["目錄的書(03)", "尖端出版", "2020-05", "Original", "輕小說", "https://example.com/a.jpg", "城邦、Google Books"],
+                new[] { "title", "publisher", "pubDate", "originalTitle", "category", "coverUrl", "source" }.Select(p => info.GetProperty(p).GetString()));
+            Assert.Equal([("某甲", "著"), ("某乙", "譯")], Credits(info));
+            Assert.Equal([("目錄的書", 3m), ("浮文字", null)], Hints(info));
+            Assert.True(info.GetProperty("restricted").GetBoolean());
+        }
+    }
+
+    [Fact]
+    public async Task 國圖和出版社目錄都有時以國圖為主()
+    {
+        await Catalog(ApiFixture.ExtraIsbn, "目錄的書名", """[{"name":"某作者","role":"著"},{"name":"某丙","role":"繪"}]""", "輕小說");
+        var u = await api.UserAsync();
+        var info = (await u.Get($"/api/lookup/{ApiFixture.ExtraIsbn}")).GetProperty("info");
+        Assert.Equal(["有其他欄位的書", "國圖出版社", "Original", "輕小說", "平裝首刷限定版"],
+            new[] { "title", "publisher", "originalTitle", "category", "binding" }.Select(p => info.GetProperty(p).GetString()));
+        Assert.Equal([("某作者", "著"), ("某丙", "繪")], Credits(info));
+        Assert.True(info.GetProperty("restricted").GetBoolean());
+        Assert.False(info.GetProperty("ebook").GetBoolean());
+    }
+
+    [Fact]
+    public async Task 檢查重複也查出版社目錄()
+    {
+        var u = await api.UserAsync();
+        await u.Post("/api/books", new { title = "蒼天騎士(5)", kind = "paper" });
+        var isbn = long.Parse(NewIsbn());
+        await Catalog(isbn, "蒼天騎士(05)", "[]");
+        var r = await u.Get($"/api/similar/{isbn}");
+        Assert.Equal("蒼天騎士(05)", r.GetProperty("title").GetString());
+        Assert.Equal("蒼天騎士(5)", Assert.Single(r.GetProperty("items").EnumerateArray()).GetProperty("title").GetString());
+    }
+
+    [Fact]
+    public async Task 舊格式的查書快取會重新查()
+    {
+        var isbn = long.Parse(NewIsbn());
+        await Catalog(isbn, "新查到的", """[{"name":"某甲","role":"著"}]""");
+        await api.ExecuteAsync($$"""insert into lookup_cache values ({{isbn}}, '{"Title":"以前查到的","Authors":[{"Name":"某甲","Role":"著"}],"Publisher":"某社","PubDate":"","CoverUrl":null,"Source":"Google Books","Series":[]}', now())""");
+        var u = await api.UserAsync();
+        Assert.Equal("新查到的", (await u.Get($"/api/lookup/{isbn}")).GetProperty("info").GetProperty("title").GetString());
+    }
+
+    /// <summary>API 比國圖書目先更新時，映像檔裡的書目還是舊的</summary>
+    [Fact]
+    public async Task 舊的國圖書目沒有新欄位也能查()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"ncl-old-{Guid.NewGuid():N}.db");
+        await using (var old = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            await old.OpenAsync();
+            await using var cmd = old.CreateCommand();
+            cmd.CommandText = "create table book (isbn integer primary key, title text, author text, publisher text, pub_date text, series text, rank integer); insert into book values (1, '舊的', '甲甲著', '社', '2024', '', 0)";
+            await cmd.ExecuteNonQueryAsync();
+        }
+        var info = await new Fuguruma.Api.Lookup.NclIndex(new ConfigurationBuilder().AddInMemoryCollection([new("Ncl:Path", path)]).Build()).FindAsync(1, TestContext.Current.CancellationToken);
+        Assert.Equal(("舊的", "", "", false), (info!.Title, info.Category, info.Binding, info.Restricted));
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        File.Delete(path);
     }
 
     /// <summary>圖書館提供的舊書：ISBN 搜尋不到或欄位不齊，要靠 Dynamic Links 的編號取得完整資料。</summary>

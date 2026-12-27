@@ -14,12 +14,17 @@ public sealed class NclIndex(IConfiguration cfg)
         await using var db = new SqliteConnection($"Data Source={_path};Mode=ReadOnly");
         await db.OpenAsync(ct);
         await using var cmd = db.CreateCommand();
-        cmd.CommandText = "select title, author, publisher, pub_date, series, rank from book where isbn = $isbn";
+        cmd.CommandText = "select * from book where isbn = $isbn";
         cmd.Parameters.AddWithValue("$isbn", isbn);
         await using var r = await cmd.ExecuteReaderAsync(ct);
-        return await r.ReadAsync(ct)
-            ? new BookInfo(r.GetString(0), AuthorText.Parse(r.GetString(1)), r.GetString(2), r.GetString(3), null, "國家圖書館")
-                { Series = [.. SeriesText.FromCatalog(r.GetString(4))], FromCatalog = r.GetInt32(5) > 0 }
-            : null;
+        if (!await r.ReadAsync(ct)) return null;
+        // 映像檔裡的書目每月才更新一次，可能還沒有後來加的欄位
+        var at = Enumerable.Range(0, r.FieldCount).ToDictionary(r.GetName);
+        string Text(string column) => at.TryGetValue(column, out var i) ? r.GetString(i) : "";
+        return new BookInfo(Text("title"), AuthorText.Parse(Text("author")), Text("publisher"), Text("pub_date"), null, "國家圖書館")
+        {
+            Series = [.. SeriesText.FromCatalog(Text("series"))], FromCatalog = r.GetInt32(at["rank"]) > 0,
+            Category = Text("category"), Restricted = Text("rating") == "限制級", Binding = Text("binding"), Ebook = Text("medium") == "ebook",
+        };
     }
 }

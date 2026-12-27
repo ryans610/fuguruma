@@ -155,6 +155,15 @@ Both were evaluated as a database.
 - Original files go to Google Drive before they are merged, because only the merged result was kept until 2026-12-26 and a field left out then could never be added later. The monthly update still builds on the previous version, not on Drive, so an expired Drive authorization does not stop it. The run is marked as failed instead, so that the owner is notified.
 - Series from the library data are suggestions, not prefilled. Most are publisher's labels and would fill the owner's series list with names like "輕小說".
 
+## Publisher catalogue in Postgres
+
+- **城邦's catalogue is in a Neon table, not in `ncl.db`.** The API image is public and the catalogue is not open data. In the database only signed-in users can look up a book.
+- **`catalog_book` has no `owner_id` and no RLS**, because it is not user data. `fuguruma_app` can only read it. The monthly workflow writes as the database owner.
+- **The monthly update writes changed rows only and never deletes**, so Neon's history stays small and books that go out of print stay available. It stops when the file is more than 20% smaller than the table.
+- **Not in the weekly backup**, because it can be downloaded again.
+- **Category, rating and binding are only suggested.** The original title is filled in as an alias, which the user can remove. Rejected: setting 不開放 for 限制級 automatically, because sharing is the user's decision.
+- **A role from a later source only adds translators and illustrators.** Its authors are ignored, because the same person is often written differently and would appear twice.
+
 ## Deployment
 
 ### Azure Container Apps

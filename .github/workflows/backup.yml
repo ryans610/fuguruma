@@ -23,8 +23,11 @@ jobs:
       - name: 匯出並確認檔案可讀
         env: { DATABASE_URL: '${{ secrets.BACKUP_DATABASE_URL }}' }
         run: |
+          # 連線失敗的訊息會帶出主機名稱，先遮起來
+          h=${DATABASE_URL#*@}; echo "::add-mask::${h%%[/:?]*}"
+          # catalog_book 是出版社的目錄，隨時能重新下載，不必佔備份空間
           # pg_dump 的版本不能比伺服器舊，所以用最新的映像檔
-          docker run --rm -e DATABASE_URL postgres:18-alpine sh -c 'pg_dump --format=custom --no-owner --dbname="$DATABASE_URL"' > db.dump
+          docker run --rm -e DATABASE_URL postgres:18-alpine sh -c 'pg_dump --format=custom --no-owner --exclude-table-data=catalog_book --dbname="$DATABASE_URL"' > db.dump
           docker run --rm -i postgres:18-alpine pg_restore --list < db.dump | grep -q 'TABLE DATA public book '
       - name: 加密
         env: { PASSPHRASE: '${{ secrets.BACKUP_PASSPHRASE }}' }

@@ -20,12 +20,12 @@ const f = ref({
   publisher: props.info?.publisher ?? '',
   series: '', seriesNo: '' as string | number,
   pubDate: props.info?.pubDate ?? '',
-  kind: (props.ownedKinds.includes('paper') ? 'ebook' : memory.kind ?? 'paper') as Kind,
+  kind: (props.ownedKinds.includes('paper') || props.info?.ebook ? 'ebook' : memory.kind ?? 'paper') as Kind,
   platform: memory.platform ?? '', location: memory.location ?? '', copyNote: '',
   status: 'unread' as Status, share: 'default' as Share,
 })
 const tags = ref<string[]>([])
-const aliases = ref<string[]>([])
+const aliases = ref<string[]>(props.info?.originalTitle ? [props.info.originalTitle] : [])
 const aliasText = ref('')
 /** 還沒存，所以直接在表單上交換 */
 function swap(alias: string) {
@@ -82,13 +82,18 @@ async function save() {
     <label v-if="f.kind === 'paper'">放在哪裡<input v-model="f.location" placeholder="書房 A 櫃第 3 層" /></label>
     <label v-else>平台<input v-model="f.platform" list="platforms" placeholder="Readmoo 讀墨" /></label>
     <label>這本的說明<input v-model="f.copyNote" placeholder="錯印版、簽名書" /></label>
+    <div v-if="info?.binding && f.copyNote !== info.binding" class="hints" role="group" aria-label="這個 ISBN 的裝訂">
+      <span class="hint">這個 ISBN 登記的裝訂，點一下填入</span><button type="button" @click="f.copyNote = info.binding">{{ info.binding }}</button>
+    </div>
     <datalist id="platforms"><option v-for="p in platforms" :key="p" :value="p" /></datalist>
 
     <div v-if="!ownedTitle" class="segment three" role="radiogroup" aria-label="閱讀狀態">
       <label v-for="(label, s) in statusLabel" :key="s"><input v-model="f.status" type="radio" :value="s" />{{ label }}</label>
     </div>
 
-    <TagEditor v-if="!ownedTitle" v-model:text="tagText" :tags="tags" :busy="busy" @change="tags = $event" />
+    <TagEditor v-if="!ownedTitle" v-model:text="tagText" :tags="tags" :hint="info?.category" :busy="busy" @change="tags = $event" />
+    <div v-if="info?.restricted && !ownedTitle" class="notice suggest"><span>這本是限制級。{{ inGroup && f.share !== 'closed' ? '要不要設為不開放，由你決定。' : '' }}</span>
+      <button v-if="inGroup && f.share !== 'closed'" type="button" @click="f.share = 'closed'">不開放給群組</button></div>
     <ShareSelect v-if="inGroup && !ownedTitle" v-model="f.share" :hint="`沒有設定時，照系列、作者或出版社的設定，再來是你的預設（${sharing.shared ? '開放' : '不開放'}）。`" />
 
     <p v-if="error" role="alert">{{ error }}</p>

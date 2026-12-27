@@ -14,6 +14,7 @@ A book catalogue for one person and their family and friends. Scan an ISBN with 
 | Backend | .NET 10 Minimal API, EF Core | `src/`, deployed to Azure Container Apps |
 | Database | Neon Postgres with RLS | `db/` |
 | NCL bibliography | Read-only SQLite, bundled in the image | `tools/ncl/` |
+| Publisher catalogue (城邦) | Private table, updated monthly | `tools/cite/` |
 
 NCL is Taiwan's National Central Library (國家圖書館).
 
@@ -35,7 +36,7 @@ cd web && npm ci && npm run build
 
 ### 2. Neon
 
-Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sql`, `db/002_app_role.sql` (replace the password in it first, and do not commit that change), `db/003_reading_and_editions.sql`, `db/004_series_tree.sql`, `db/005_tags_and_series_merge.sql`, `db/006_main_series.sql`, `db/007_copy_note.sql`, `db/008_groups_and_sharing.sql`, `db/009_books_without_series.sql`, `db/010_filter_by_sharing.sql`, `db/011_cover_per_copy.sql` and `db/012_import_series_no.sql`, in that order. Then add yourself to the allowlist:
+Create a project in the Singapore region. In the SQL Editor, run `db/001_init.sql`, `db/002_app_role.sql` (replace the password in it first, and do not commit that change), `db/003_reading_and_editions.sql`, `db/004_series_tree.sql`, `db/005_tags_and_series_merge.sql`, `db/006_main_series.sql`, `db/007_copy_note.sql`, `db/008_groups_and_sharing.sql`, `db/009_books_without_series.sql`, `db/010_filter_by_sharing.sql`, `db/011_cover_per_copy.sql` and `db/012_import_series_no.sql`, `db/013_publisher_catalog.sql`, in that order. Then add yourself to the allowlist:
 
 ```sql
 insert into app_user (email, is_admin) values ('<your Gmail, lowercase>', true);

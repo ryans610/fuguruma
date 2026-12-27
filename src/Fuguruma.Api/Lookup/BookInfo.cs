@@ -17,14 +17,37 @@ public sealed record BookInfo(string Title, IReadOnlyList<Credit> Authors, strin
     [JsonIgnore]
     public bool FromCatalog { get; init; }
 
+    /// <summary>原文書名，拿來當書名的別名</summary>
+    public string OriginalTitle { get; init; } = "";
+
+    /// <summary>漫畫、輕小說或小說，拿來建議標籤。其他類別是空字串</summary>
+    public string Category { get; init; } = "";
+
+    /// <summary>限制級。不知道和普遍級都是 false</summary>
+    public bool Restricted { get; init; }
+
+    /// <summary>特別的裝訂，例如「平裝首刷限定版」。一般的平裝和精裝是空字串</summary>
+    public string Binding { get; init; } = "";
+
+    public bool Ebook { get; init; }
+
+    /// <summary>快取的格式。欄位或合併規則改了就加一，舊的快取會重新查</summary>
+    public int Version { get; init; }
+
     /// <summary>以自己為主，缺的欄位用另一個來源補上。</summary>
     public BookInfo FillFrom(BookInfo? other) => other is null ? this : this with
     {
-        Authors = Authors.Count > 0 ? Authors : other.Authors,
+        Authors = AuthorText.Merge(Authors, other.Authors),
         Publisher = Publisher != "" ? Publisher : other.Publisher,
         PubDate = PubDate != "" ? PubDate : other.PubDate,
         CoverUrl = CoverUrl ?? other.CoverUrl,
         Series = Series.Count > 0 ? Series : other.Series,
+        OriginalTitle = OriginalTitle != "" ? OriginalTitle : other.OriginalTitle,
+        // 國圖只分到小說，出版社會分出輕小說
+        Category = Category == "" || other.Category == "輕小說" ? other.Category : Category,
+        Restricted = Restricted || other.Restricted,
+        Binding = Binding != "" ? Binding : other.Binding,
+        Ebook = Ebook || other.Ebook,
         Source = $"{Source}、{other.Source}",
     };
 }

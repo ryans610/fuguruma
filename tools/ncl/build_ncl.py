@@ -34,12 +34,14 @@ HEADERS = {
     "nbinet": {"isbn": ("ISBN",), "title": ("題名", "書名"), "author": ("編著者", "作者"), "publisher": ("出版者",), "pub_date": ("出版年",), "series": ("集叢", "集叢名")},
     "holdings": {"isbn": ("ISBN",), "title": ("題名", "書名"), "author": ("作者",), "publisher": ("出版項",), "pub_date": ("出版年",)},
 }
+# 有就收，沒有也不算格式錯誤。較早的月份不一定有
+OPTIONAL = {"monthly": {"shelf": ("建議上架分類",), "rating": ("分級註記",), "medium": ("資料類型",), "binding": ("其他裝訂方式",), "keywords": ("關鍵字",)}}
 SCHEMA = """
 create table if not exists book (
   isbn integer primary key, title text not null, author text not null, publisher text not null, pub_date text not null);
 create table if not exists source (name text primary key, imported integer not null, imported_at text not null);
 """
-FIELDS = ("title", "author", "publisher", "pub_date", "series")
+FIELDS = ("title", "author", "publisher", "pub_date", "series", "category", "rating", "medium", "binding")
 
 
 class BadFile(Exception):
@@ -107,6 +109,18 @@ def clean_date(field, raw):
     return "" if not m else f"{m[1]}-{int(m[2]):02d}" if m[2] and 1 <= int(m[2]) <= 12 else m[1]
 
 
+def extra(v):
+    """每月書訊的其他欄位，只留新增書時用得到的：分類拿來建議標籤，裝訂拿來分辨特裝版"""
+    novel = "輕小說" if "輕小說" in v["title"] + v.get("keywords", "") else "小說"
+    medium = v.get("medium", "")
+    binding = v.get("binding", "")
+    return {"category": {"漫畫書": "漫畫", "小說": novel}.get(v.get("shelf"), ""),
+            "rating": "限制級" if v.get("rating") == "限制級" else "",
+            "medium": "ebook" if "電子書" in medium else "",
+            # 「EPUB」「25K平裝」不是版本；「平裝首刷限定版」「平裝附光碟片」才是
+            "binding": binding if medium == "圖書" and re.search("版|附|盒", binding) else ""}
+
+
 def rows(data, kind="monthly"):
     """回傳 [(isbn, {欄位: 值})]"""
     text = data.decode("utf-8-sig")
@@ -118,6 +132,10 @@ def rows(data, kind="monthly"):
         if found is None:
             raise BadFile(f"找不到「{field}」欄位，實際標題是：{header[:30]}")
         at[field] = found
+    optional = {field: header.index(n) for field, names in OPTIONAL.get(kind, {}).items() for n in names if n in header}
+    if missing := OPTIONAL.get(kind, {}).keys() - optional.keys():
+        print(f"  這份檔案沒有：{'、'.join(OPTIONAL[kind][m][0] for m in sorted(missing))}")
+    at |= optional
     total = 0
     good = []
     for r in reader:
@@ -128,13 +146,14 @@ def rows(data, kind="monthly"):
         raw = v.pop("isbn")
         if kind == "monthly":
             isbns = {isbn13(raw)} - {None}
+            v = {f: v[f] for f in ("title", "author", "publisher", "pub_date")} | extra(v)
         else:
             # 一格可能有好幾個號碼和裝訂、定價。外文書交給 Google Books 和 Open Library，它們的書名和作者比較完整
             isbns = {n for p in re.split(r"[^0-9Xx-]+", raw) if (n := isbn13(p)) and re.match(r"978(957|986|626)", str(n))}
             v = {"title": clean_title(v["title"]), "author": clean_author(v["author"]), "publisher": clean_publisher(v["publisher"]),
                  "pub_date": clean_date(v["publisher"], v["pub_date"]), "series": v.get("series", "").strip(" .;")}
         if v["title"]:
-            good += [(n, {"series": "", **v}) for n in sorted(isbns)]
+            good += [(n, dict.fromkeys(FIELDS, "") | v) for n in sorted(isbns)]
     if total == 0 or len(good) < total * (0.5 if kind == "monthly" else 0.1):
         raise BadFile(f"{total} 筆中只有 {len(good)} 筆可用，格式可能變了")
     return good
@@ -155,7 +174,7 @@ def load(db, name, data, kind="monthly"):
             v["publisher"] = usual if usual and count >= 2 and count >= sum(seen[v["publisher"]].values()) * 0.8 else short_publisher(v["publisher"])
     keep = "case when (excluded.{0} <> '' and excluded.rank <= book.rank) or book.{0} = '' then excluded.{0} else book.{0} end"
     with db:
-        db.executemany(f"insert into book (isbn, {', '.join(FIELDS)}, rank) values (?,?,?,?,?,?,?) on conflict (isbn) do update set "
+        db.executemany(f"insert into book (isbn, {', '.join(FIELDS)}, rank) values ({', '.join('?' * (len(FIELDS) + 2))}) on conflict (isbn) do update set "
                        + ", ".join(f"{f} = {keep.format(f)}" for f in FIELDS) + ", rank = min(excluded.rank, book.rank)",
                        [(n, *(v[f] for f in FIELDS), rank) for n, v in good])
         db.execute("insert or replace into source values (?,?,?)", (name, len(good), datetime.date.today().isoformat()))
@@ -235,9 +254,9 @@ def open_db(path):
     db.executescript(SCHEMA)
     have = {r[1] for r in db.execute("pragma table_info(book)")}
     # 舊版只有每月書訊，所以 rank 都是 0
-    for column, kind in (("series", "text not null default ''"), ("rank", "integer not null default 0")):
+    for column in FIELDS + ("rank",):
         if column not in have:
-            db.execute(f"alter table book add column {column} {kind}")
+            db.execute(f"alter table book add column {column} " + ("integer not null default 0" if column == "rank" else "text not null default ''"))
     return db
 
 
