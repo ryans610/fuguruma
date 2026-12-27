@@ -23,12 +23,12 @@ const seriesQ = ref('')
 const revision = ref(0)
 const text = (v: unknown) => (typeof v === 'string' ? v : '')
 
-const f = reactive({ q: text(route.query.q), status: '', person: '', publisher: '', group: '', series: '', tag: '', kind: '', owner: '' })
+const f = reactive({ q: text(route.query.q), status: '', person: '', publisher: '', group: '', series: '', tag: '', kind: '', owner: '', share: '' })
 const options = reactive({ person: [] as Named[], publisher: [] as Named[], group: [] as Named[], series: [] as SeriesRow[], tag: [] as Named[] })
 const optionsLoaded = ref(false)
 const works = ref<WorkRow[]>([])
-/** 誰的書。沒有選時平常只列自己的，搜尋時也找群組的 */
-const owner = computed(() => (!inGroup.value || f.owner === 'mine' ? '' : f.owner || (f.q.trim() ? 'all' : '')))
+/** 誰的書。沒有選時平常只列自己的，搜尋時也找群組的。挑開放或不開放是在看自己的設定，不加群組的 */
+const owner = computed(() => (!inGroup.value || f.owner === 'mine' ? '' : f.owner || (f.q.trim() && !f.share ? 'all' : '')))
 const total = ref(0)
 const busy = ref(true)
 const error = ref('')
@@ -106,8 +106,8 @@ const seriesShown = computed(() => { const q = seriesQ.value.trim().toLowerCase(
 const seriesLabel = computed(() => labels(options.series))
 
 const filterLabels = { person: '作者', publisher: '出版社', group: '集團', series: '系列', tag: '標籤' } as const
-const active = () => [f.person, f.publisher, f.group, f.series, f.tag, f.kind, f.owner].filter(Boolean).length
-const clear = () => Object.assign(f, { person: '', publisher: '', group: '', series: '', tag: '', kind: '', owner: '' })
+const active = () => [f.person, f.publisher, f.group, f.series, f.tag, f.kind, f.owner, f.share].filter(Boolean).length
+const clear = () => Object.assign(f, { person: '', publisher: '', group: '', series: '', tag: '', kind: '', owner: '', share: '' })
 function changed() { revision.value++; load(false, true); loadOptions().catch(() => {}) }
 
 // 詳細資料蓋在藏書上面，返回時清單還在原來的位置
@@ -184,6 +184,7 @@ function search(q: string) {
             <select v-model="f[key]"><option value="">全部</option><option v-if="key === 'series'" value="none">沒有系列</option><option v-for="o in options[key]" :key="o.id" :value="o.id">{{ key === 'series' ? seriesLabel(o as SeriesRow) : o.name }}</option></select>
           </label>
           <label>版本<select v-model="f.kind"><option value="">全部</option><option value="paper">紙本</option><option value="ebook">電子書</option></select></label>
+          <label v-if="inGroup">開放<select v-model="f.share"><option value="">全部</option><option value="open">開放</option><option value="closed">不開放</option></select></label>
           <button v-if="active()" class="quiet" @click="clear">清除篩選</button>
         </section>
       </template>

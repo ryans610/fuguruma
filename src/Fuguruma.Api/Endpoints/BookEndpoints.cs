@@ -38,6 +38,15 @@ public sealed class SharedBookRow : BookRow
     public string OwnerName { get; set; } = "";
 }
 
+/// <summary>visible_titles 的一列。</summary>
+public sealed class TitleRow
+{
+    public Guid WorkId { get; set; }
+    public string Title { get; set; } = "";
+    public decimal? SeriesNo { get; set; }
+    public bool Mine { get; set; }
+}
+
 public static class BookEndpoints
 {
     public static void MapBooks(this RouteGroupBuilder api)
@@ -51,7 +60,23 @@ public static class BookEndpoints
             return Results.Ok(new { isbn = n.ToString(), owned, ownedKinds, peers, info = await lookup.FindAsync(n, ct) });
         });
 
-        api.MapGet("/books", async (string? q, Guid? person, Guid? publisher, Guid? group, string? series, bool? direct, string? kind, string? status, string? tag, string? owner, int? limit, int? offset, AppDb db, CancellationToken ct) =>
+        // 買書前檢查重複：同一本書的其他版本 ISBN 不同，改用書名找。只查包在映像檔裡的國圖書目，不連外部網站
+        api.MapGet("/similar/{isbn}", async (string isbn, AppDb db, NclIndex ncl, CancellationToken ct) =>
+        {
+            if (!Isbn.TryNormalize(isbn, out var n)) return Results.Problem("ISBN 格式不正確", statusCode: 400);
+            if (await ncl.FindAsync(n, ct) is not { } info) return Results.Ok(new { title = (string?)null, items = Array.Empty<object>() });
+            var wanted = TitleText.Parse(info.Title);
+            var titles = await db.Database.SqlQuery<TitleRow>($"select * from visible_titles()").ToListAsync(ct);
+            var rows = new List<BookRow>();
+            foreach (var t in titles.Where(t => TitleText.Parse(t.Title).WithVolume(t.SeriesNo).IsSameBook(wanted)).DistinctBy(t => t.WorkId).OrderByDescending(t => t.Mine).Take(10))
+                rows.AddRange((t.Mine
+                    ? await db.Database.SqlQuery<BookRow>($"select * from search_books({t.Title}, null, null, null, null, null, null, 200, 0)").ToListAsync(ct)
+                    : [.. await db.Database.SqlQuery<SharedBookRow>($"select * from search_shared_books({t.Title}, null, null, null, null, null, null, null, 200, 0)").ToListAsync(ct)])
+                    .Where(r => r.WorkId == t.WorkId));
+            return Results.Ok(new { title = info.Title, items = rows.Select(Item) });
+        });
+
+        api.MapGet("/books", async (string? q, Guid? person, Guid? publisher, Guid? group, string? series, bool? direct, string? kind, string? status, string? tag, string? owner, string? share, int? limit, int? offset, AppDb db, CancellationToken ct) =>
         {
             // owner：沒有給就只有自己的，all 是自己的再接群組的，也可以是某個成員
             if (owner is { Length: > 0 } and not "all" && !Guid.TryParse(owner, out _)) return Results.Problem("找不到這個成員", statusCode: 400);
@@ -60,9 +85,11 @@ public static class BookEndpoints
             Guid? inSeries = Guid.TryParse(series, out var s0) ? s0 : null;
             if (series is { Length: > 0 } and not "none" && inSeries is null) return Results.Problem("找不到這個系列", statusCode: 400);
             var directOnly = series == "none" || (inSeries is not null && direct == true);
+            if (share is not (null or "" or "open" or "closed")) return SharingEndpoints.Invalid();
+            bool? shared = string.IsNullOrEmpty(share) ? null : share == "open";
             var (take, skip) = (Math.Clamp(limit ?? 50, 1, 200), Math.Max(offset ?? 0, 0));
             Task<List<BookRow>> Own(int take, int skip) => db.Database.SqlQuery<BookRow>(
-                $"""select * from search_books({q ?? ""}::text, {person}::uuid, {publisher}::uuid, {group}::uuid, {inSeries}::uuid, {kind}::text, {status}::text, {take}, {skip}, {directOnly}, {tag}::text)""").ToListAsync(ct);
+                $"""select * from search_books({q ?? ""}::text, {person}::uuid, {publisher}::uuid, {group}::uuid, {inSeries}::uuid, {kind}::text, {status}::text, {take}, {skip}, {directOnly}, {tag}::text, {shared}::boolean)""").ToListAsync(ct);
             Task<List<SharedBookRow>> Shared(int take, int skip) => db.Database.SqlQuery<SharedBookRow>(
                 $"""select * from search_shared_books({q ?? ""}::text, {peer}::uuid, {person}::uuid, {publisher}::uuid, {group}::uuid, {kind}::text, {status}::text, {tag}::text, {take}, {skip})""").ToListAsync(ct);
             // 總數寫在每一列上，這一頁剛好沒有資料時要另外問
@@ -76,21 +103,17 @@ public static class BookEndpoints
                 rows = await Own(take, skip);
                 total = await TotalAsync(rows, skip, Own);
             }
-            if ((peer is not null || owner == "all") && string.IsNullOrEmpty(series))   // 系列是各人自己的，用系列篩選時沒有別人的書
+            if ((peer is not null || owner == "all") && string.IsNullOrEmpty(series) && shared != false)   // 系列是各人自己的，用系列篩選時沒有別人的書。看得到的別人的書都是開放的
             {
                 var from = (int)Math.Max(skip - total, 0);
-                var shared = await Shared(Math.Max(take - rows.Count, 1), from);
-                total += await TotalAsync(shared, from, Shared);
-                rows.AddRange(shared.Take(take - rows.Count));
+                var theirs = await Shared(Math.Max(take - rows.Count, 1), from);
+                total += await TotalAsync(theirs, from, Shared);
+                rows.AddRange(theirs.Take(take - rows.Count));
             }
             return Results.Ok(new
             {
                 total,
-                items = rows.Select(r => new
-                {
-                    r.WorkId, r.Status, r.FinishedOn, r.Title, r.Authors, r.Series, r.SeriesNo, r.CoverUrl, r.Kinds, r.Tags, editions = JsonSerializer.Deserialize<JsonElement>(r.Editions),
-                    owner = r is SharedBookRow s ? new { id = s.OwnerId, name = s.OwnerName } : null,
-                }),
+                items = rows.Select(Item),
             });
         });
 
@@ -174,6 +197,12 @@ public static class BookEndpoints
         api.MapDelete("/books/{id:guid}", async (Guid id, AppDb db, CancellationToken ct) =>
             await db.Books.Where(b => b.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Results.NotFound());
     }
+
+    private static object Item(BookRow r) => new
+    {
+        r.WorkId, r.Status, r.FinishedOn, r.Title, r.Authors, r.Series, r.SeriesNo, r.CoverUrl, r.Kinds, r.Tags, editions = JsonSerializer.Deserialize<JsonElement>(r.Editions),
+        owner = r is SharedBookRow s ? new { id = s.OwnerId, name = s.OwnerName } : null,
+    };
 
     private static async Task<Guid?> PublisherNameIdAsync(AppDb db, string? name, CancellationToken ct)
     {

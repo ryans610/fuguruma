@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { api, messageOf, type Lookup, type Suggestion } from '../api'
+import CheckBooks from '../components/CheckBooks.vue'
 import PageHeader from '../components/PageHeader.vue'
 import Scanner from '../components/Scanner.vue'
 import BookForm from '../components/BookForm.vue'
 import { desk, size } from '../layout'
 
+const route = useRoute()
 const camera = ref(!desk.value)   // 電腦多半用打的或條碼槍，按了才開相機
 const vFocus = { mounted: (el: HTMLElement) => { if (desk.value) el.focus() } }
 const current = ref<Lookup | null>(null)
@@ -41,8 +44,9 @@ function saved(title: string, _work: string, found: Suggestion[], warning: strin
 </script>
 
 <template>
-  <main class="columns scan">
-    <PageHeader :title="desk ? '新增' : '掃描'" />
+  <CheckBooks v-if="route.query.check" />
+  <main v-else class="columns scan">
+    <PageHeader :title="desk ? '新增' : '掃描'"><RouterLink class="button" to="/scan?check=1">只檢查重複</RouterLink></PageHeader>
     <div>
       <Scanner v-if="camera" @found="find" />
       <p class="status" aria-live="polite">

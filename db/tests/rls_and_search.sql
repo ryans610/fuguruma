@@ -245,6 +245,7 @@ select pg_temp.be('d');
 select pg_temp.eq('沒有群組看不到', pg_temp.sh(), 0::bigint);
 select set_config('app.user_id', '', true);
 select pg_temp.eq('沒登入看不到', pg_temp.sh(), 0::bigint);
+select pg_temp.eq('沒登入看不到任何書名', (select count(*) from visible_titles()), 0::bigint);
 
 -- 書 → 系列或作者 → 使用者預設。系列和作者衝突時不開放優先
 select pg_temp.be('a');
@@ -257,8 +258,16 @@ update series set shared = true where id = (select series_id from book where tit
 select pg_temp.eq('系列開放、作者不開放，以不開放為準', pg_temp.src('第一集'), 'rule關'::text);
 update work set shared = true where id = pg_temp.w('第一集');
 select pg_temp.eq('個別書籍優先', pg_temp.src('第一集'), 'book開'::text);
+select pg_temp.eq('搜尋：不開放的，用的是實際結果', (select bool_and(not m.shared) and count(*) = max("Total") from search_books('', null, null, null, null, null, null, 200, 0, false, null, false) b cross join lateral my_sharing(b."WorkId") m), true);
+select pg_temp.eq('搜尋：開放和不開放加起來是全部', (select count(*) from search_books('', null, null, null, null, null, null, 200, 0, false, null, true)) + (select count(*) from search_books('', null, null, null, null, null, null, 200, 0, false, null, false)), (select count(*) from work));
 select set_share_default(false);
 select pg_temp.be('b');
+select pg_temp.eq('搜尋：只看得到自己的開放設定', (select count(*) from my_works(true) m where m not in (select id from work)), 0::bigint);
+select pg_temp.eq('書名：自己的全部，加上群組開放的', (select array_agg(distinct "Title" order by "Title") from visible_titles() where not "Mine"),
+  (select array_agg(distinct t order by t) from (select "Title" as t from search_shared_books('', null, null, null, null, null, null, null, 200, 0) union
+    select jsonb_array_elements_text(shared_work_detail("WorkId")::jsonb -> 'aliases') from search_shared_books('', null, null, null, null, null, null, null, 200, 0) union
+    select e ->> 'title' from search_shared_books('', null, null, null, null, null, null, null, 200, 0), jsonb_array_elements("Editions"::jsonb) e) x));
+select pg_temp.eq('書名：自己的', (select count(*) from visible_titles() where "Mine"), (select count(*) from book) + (select count(*) from work_alias));
 select pg_temp.eq('只剩個別開放的書，和開放的系列底下那一層的書', (select array_agg("Title" order by "Title") from search_shared_books('', null, null, null, null, null, null, null, 9, 0)), array['外傳一', '第一集']);
 
 -- 封面：開放的看得到，沒開放的看不到

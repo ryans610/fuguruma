@@ -22,6 +22,10 @@ footer { margin-top: 1rem; font-size: .8125rem; }
 .empty { color: var(--muted); padding: 2rem 0; text-align: center; }
 a { color: var(--accent); }
 
+.checked { display: grid; gap: .75rem; } .checked .card { display: grid; gap: .25rem; padding: .75rem 1rem; } .checked p { margin: 0; align-items: baseline; }
+.checked .maybe { border-color: var(--accent); }
+.checked .have { border-color: var(--accent); background: var(--notice); } .checked .have .state.finished { background: var(--panel); }
+
 /* 請求還沒完成。很快就好的不顯示，免得一直閃 */
 .loadbar { position: fixed; inset: env(safe-area-inset-top) 0 auto; height: 3px; z-index: 6; overflow: hidden; pointer-events: none; animation: appear .15s .15s both; }
 .loadbar::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 40%; background: var(--accent); animation: sweep 1.1s ease-in-out infinite; }
@@ -317,7 +321,7 @@ dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .7
   .brand { grid-template-columns: auto 1fr; align-items: center; gap: .75rem; padding: 0 .5rem; margin-bottom: 1rem; }
   .brand strong { display: block; color: #fff; letter-spacing: .06em; font-family: "Hiragino Mincho ProN", "Noto Serif CJK TC", "Songti TC", serif; }
   .library .filters { grid-template-columns: repeat(6, 1fr); }
-  .library .filters.group { grid-template-columns: repeat(7, 1fr); }
+  .library .filters.group { grid-template-columns: repeat(4, 1fr); }
   .checks { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2rem; }
 }
 
@@ -325,6 +329,7 @@ dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .7
 @media (min-width: 2000px) {
   :root { --dock: calc(env(safe-area-inset-right) + clamp(28rem, 24vw, 38rem)); }
   main.split { padding-inline: 2rem; }
+  .library .filters.group { grid-template-columns: repeat(8, 1fr); }
   .split .shelf:not(.covers) { display: grid; grid-template-columns: repeat(auto-fill, minmax(26rem, 1fr)); column-gap: 2rem; align-items: stretch; }
   .split .shelf:not(.covers) > li { display: grid; }
   .covers { grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 1.75rem 1.25rem; }

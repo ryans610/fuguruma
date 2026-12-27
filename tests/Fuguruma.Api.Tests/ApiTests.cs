@@ -33,7 +33,7 @@ public sealed class ApiTests(ApiFixture api)
     public static TheoryData<string, string> Protected => new()
     {
         { "GET", "/api/me" }, { "GET", "/api/books" }, { "POST", "/api/books" }, { "DELETE", $"/api/books/{Guid.Empty}" }, { "POST", $"/api/books/{Guid.Empty}/split" },
-        { "GET", "/api/series" }, { "GET", "/api/lookup/9780306406157" }, { "PUT", $"/api/works/{Guid.Empty}/status" }, { "POST", "/api/works/link" },
+        { "GET", "/api/series" }, { "GET", "/api/lookup/9780306406157" }, { "GET", "/api/similar/9780306406157" }, { "PUT", $"/api/works/{Guid.Empty}/status" }, { "POST", "/api/works/link" },
         { "GET", "/api/works/suggestions" }, { "POST", "/api/import/readmoo" }, { "GET", "/api/authors" }, { "POST", "/api/authors/link" },
         { "GET", $"/api/works/{Guid.Empty}" }, { "POST", "/api/series/group" }, { "PUT", $"/api/series/{Guid.Empty}" },
         { "PUT", $"/api/books/{Guid.Empty}" }, { "POST", "/api/series/merge" }, { "PUT", $"/api/works/{Guid.Empty}/tags" }, { "GET", "/api/tags" }, { "POST", "/api/tags/rename" },
@@ -181,6 +181,89 @@ public sealed class ApiTests(ApiFixture api)
         Assert.Equal(2, (await a.Get("/api/books?series=none&limit=1")).GetProperty("total").GetInt64());
         Assert.Equal(4, (await a.Get("/api/books?direct=true")).GetProperty("total").GetInt64());   // 沒有指定系列時，direct 沒有作用
         Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Get, "/api/books?series=x"));
+    }
+
+    [Fact]
+    public async Task 可以用實際上有沒有開放來篩選()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        await Ok(b, "/api/sharing", new { share = "open" });
+        await b.Post("/api/books", Book("別人的書"));
+        await a.Post("/api/books", Book("照預設"));
+        await a.Post("/api/books", Book("照作者", author: "開放的作者", status: "finished"));
+        var one = await a.Post("/api/books", Book("單獨關掉", author: "開放的作者"));
+        await Ok(a, $"/api/works/{Id(one, "workId")}/share", new { share = "closed" });
+        var author = Named((await a.Get("/api/authors")).GetProperty("names"), "開放的作者" + _tag);
+        await Ok(a, "/api/authors/share", new { nameIds = new[] { Id(author, "id") }, share = "open" });
+
+        async Task<string[]> Found(string query) => [.. Titles(await a.Get("/api/books?" + query)).Order(StringComparer.Ordinal)];
+        Assert.Equal(["照作者"], await Found("share=open"));
+        Assert.Equal(new[] { "單獨關掉", "照預設" }.Order(StringComparer.Ordinal), await Found("share=closed"));
+        Assert.Equal(3, (await Found("share=")).Length);
+        Assert.Empty(await Found("share=closed&status=finished"));
+        Assert.Equal(2, (await a.Get("/api/books?share=closed&limit=1")).GetProperty("total").GetInt64());
+        // 看得到的別人的書都是開放的
+        Assert.Equal(new[] { "別人的書", "照作者" }.Order(StringComparer.Ordinal), await Found("share=open&owner=all"));
+        Assert.Equal(2, (await Found("share=closed&owner=all")).Length);
+        Assert.Empty(await Found($"share=closed&owner={b.Id}"));
+        Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Get, "/api/books?share=default"));
+
+        await Ok(a, "/api/sharing", new { share = "open" });   // 改預設，沒有另外設定的跟著變
+        Assert.Equal(["單獨關掉"], await Found("share=closed"));
+    }
+
+    [Fact]
+    public async Task 用ISBN查得到自己和群組開放的書()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        var (both, closed) = (NewIsbn(), NewIsbn());
+        await a.Post("/api/books", Book("我的書", both));
+        var open = await b.Post("/api/books", Book("同一個 ISBN", both));
+        await b.Post("/api/books", Book("沒開放", closed));
+        await Ok(b, $"/api/works/{Id(open, "workId")}/share", new { share = "open" });
+
+        var items = (await a.Get($"/api/books?q={both}&owner=all")).GetProperty("items").EnumerateArray().ToArray();
+        Assert.Equal(["我的書", "同一個 ISBN"], items.Select(i => i.GetProperty("title").GetString()));   // 自己的在前面
+        Assert.Equal([JsonValueKind.Null, JsonValueKind.Object], items.Select(i => i.GetProperty("owner").ValueKind));
+        Assert.All(items, i => Assert.Equal(both, i.GetProperty("editions")[0].GetProperty("isbn").GetString()));   // 前端用這個核對
+        Assert.Empty(Titles(await a.Get($"/api/books?q={closed}&owner=all")));
+    }
+
+    [Fact]
+    public async Task 用國圖的書名找其他版本而且不連外部網站()
+    {
+        await using var app = api.CreateApp();
+        app.Web.GoogleBooks = _ => throw new InvalidOperationException("不該查外部網站");
+        var (a, b) = (await api.UserAsync(app: app), await api.UserAsync(app: app));
+        await Group(a, b);
+        await Ok(b, "/api/sharing", new { share = "open" });
+        async Task<(string? Title, (string?, bool)[] Items)> Similar(long isbn)
+        {
+            var r = await a.Get($"/api/similar/{isbn}");
+            return (r.GetProperty("title").GetString(), [.. r.GetProperty("items").EnumerateArray().Select(i => (i.GetProperty("title").GetString(), i.GetProperty("owner").ValueKind == JsonValueKind.Null))]);
+        }
+        Assert.Empty((await Similar(ApiFixture.VolumeIsbn)).Items);
+
+        await b.Post("/api/books", Book("飛龍騎士（07）（小說）", NewIsbn()));
+        await b.Post("/api/books", Book("飛龍騎士 (6)(小說)"));
+        var closed = await b.Post("/api/books", Book("飛龍騎士（7）【典藏版】"));
+        await Ok(b, $"/api/works/{Id(closed, "workId")}/share", new { share = "closed" });
+        await a.Post("/api/books", Book("飛龍騎士(8)", kind: "ebook"));
+        await a.Post("/api/books", Book("飛龍騎士", no: 7, kind: "ebook"));
+        var (title, items) = await Similar(ApiFixture.VolumeIsbn);
+        Assert.Equal("飛龍騎士= Dragon knight (第7冊)", title);
+        Assert.Equal([("飛龍騎士", true), ("飛龍騎士（07）（小說）", false)], items);   // 自己的在前面，沒開放的不列
+
+        // 書名的別名也算
+        var other = await a.Post("/api/books", Book("National Library"));
+        await Ok(a, $"/api/works/{Id(other, "workId")}/aliases", new { aliases = new[] { "國圖的書" } });
+        Assert.Equal([("National Library", true)], (await Similar(ApiFixture.NclIsbn)).Items);
+
+        Assert.Null((await Similar(9780306406157)).Title);   // 國圖沒有收錄
+        Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Get, "/api/similar/123"));
+        Assert.Equal(0, app.Web.OpenLibraryCalls);
     }
 
     [Fact]

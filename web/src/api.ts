@@ -97,6 +97,8 @@ export const api = {
     for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== '') q.set(k, String(v))
     return call<{ total: number; items: WorkRow[] }>('GET', `/books?${q}`)
   },
+  /** 書名相同但 ISBN 不同的書。title 是國圖書目的書名，沒有收錄時是 null，也就沒有比對 */
+  similar: (isbn: string) => call<{ title: string | null; items: WorkRow[] }>('GET', `/similar/${isbn}`),
   /** 符合條件的全部。API 一次最多給 200 本 */
   allBooks: async (p: Record<string, string | number | boolean | undefined>) => {
     const all: WorkRow[] = []

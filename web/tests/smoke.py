@@ -107,11 +107,15 @@ def api(route):
     if path.startswith('/lookup'):
         return route.fulfill(json=dict(isbn=path.split('/')[-1], owned=None, ownedKinds=[], peers=['小明'] if sharing['peers'] else [], info=dict(title='山徑筆記', authors=[dict(name='陳志文', role='著')],
                                        publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館', series=[dict(name='山徑', no=3), dict(name='綠野文庫', no=None)])))
+    if path.startswith('/similar/'):
+        return route.fulfill(json=dict(title=None, items=[]))
     if path.startswith('/books?'):
         found = [w for w in WORKS if ('status=' not in path or f"status={w['status']}" in path) and ('series=' not in path or ('series=s1' in path and w['series']))]
         if 'series=none' in path: found = [w for w in WORKS if not w['series']]
         if 'series=s5' in path:
             found = [PREQUEL]
+        if 'share=closed' in path: found = WORKS[1:]
+        if 'share=open' in path: found = WORKS[:1]
         if 'owner=u9' in path: found = [THEIRS]
         elif 'owner=all' in path: found = found + [THEIRS]
         queries.append(path)
@@ -229,6 +233,12 @@ def test_group(browser):
     g.screenshot(path=str(SHOTS / '42-某人的藏書.png'))
     g.select_option('.filters label:has-text("誰的書") select', 'mine'); g.fill('input[type=search]', '星海'); wait(); ok('群組：可以只找自己的', 'owner=' not in queries[-1])
 
+    # 開放篩選
+    g.click('text=清除篩選'); wait(); pick = g.locator('.filters label:has-text("開放") select'); pick.select_option('closed'); wait()
+    ok('開放篩選：搜尋時也只找自己的，不加群組', 'share=closed' in queries[-1] and 'owner=' not in queries[-1] and g.locator('.owner').count() == 0, queries[-1])
+    g.screenshot(path=str(SHOTS / '53-開放篩選.png')); ok('開放篩選：算在篩選數量裡', g.locator('.tools >> text=篩選（1）').count() == 1 and fits())
+    g.click('text=清除篩選'); wait(); ok('開放篩選：可以清除', 'share=' not in queries[-1] and pick.input_value() == '', queries[-1])
+
     # 顯示名稱
     g.goto(URL + '/settings'); name, save = g.locator('.share form input'), g.locator('.share form button'); g.wait_for_function("document.querySelector('.share form input').value === '小美'")
     ok('顯示名稱：沒改時不能儲存', save.is_disabled()); before = len(sent)
@@ -263,11 +273,52 @@ def test_group(browser):
     g.click('.card .share label >> nth=1'); g.click('.card .primary'); g.wait_for_selector('.card', state='detached'); ok('新增：一起送出開放設定', next(b for m, p, b in reversed(sent) if p == '/books')['share'] == 'open')
 
     g.set_viewport_size(dict(width=1440, height=900)); g.goto(URL + '/?q=' + quote('星海') + '&book=w8'); g.wait_for_selector('.owner'); g.wait_for_selector('text=小明的書，只能看'); g.wait_for_timeout(200)
-    ok('群組：電腦版篩選列排成一列', fits() and len({round(b['y']) for b in (x.bounding_box() for x in g.locator('.filters label').all())}) == 1); g.screenshot(path=str(SHOTS / '47-群組電腦版.png'))
+    ok('群組：電腦版篩選排成兩列，選項沒有被切掉', fits() and len({round(b['y']) for b in (x.bounding_box() for x in g.locator('.filters label').all())}) == 2 and g.locator('.filters select').last.bounding_box()['width'] > 110); g.screenshot(path=str(SHOTS / '47-群組電腦版.png'))
     g.set_viewport_size(dict(width=320, height=640)); g.goto(URL + '/?q=' + quote('星海')); g.wait_for_selector('.owner'); ok('群組：320px 不會橫向捲動', fits())
     g.click('.tools .row > button >> nth=-1'); g.wait_for_selector('.covers .owner'); g.wait_for_timeout(200); g.locator('.owner').scroll_into_view_if_needed(); ok('群組：封面牆也標示是誰的，名字沒有被切掉', fits() and g.locator('.owner').evaluate('e => e.scrollWidth <= e.clientWidth')); g.screenshot(path=str(SHOTS / '48-群組封面牆.png'))
     sharing['peers'] = []
     ctx.close()
+
+
+def test_check(browser):
+    """檢查重複：比對 ISBN，沒有時比對書名，不能修改"""
+    ctx = browser.new_context(viewport=dict(width=390, height=844), service_workers='block'); ctx.set_default_timeout(8000)
+    HAVE, THEIR, NONE, NEAR, SLOW = ISBN, '9789571234564', '9789571234571', '9789571234588', '9789571234595'
+    row = lambda w, isbn: dict(w, editions=[dict(e, isbn=isbn) for e in w['editions']])
+    # NEAR：說明裡提到這個號碼，但不是這本書
+    books = {HAVE: [WORKS[0], THEIRS], THEIR: [row(THEIRS, THEIR)], NONE: [], NEAR: [WORKS[2]]}
+    # NONE：國圖有收錄但沒有這本。NEAR：自己有別的版本。其他的國圖沒有收錄
+    alike = {NONE: dict(title='沒有的書', items=[]), NEAR: dict(title='山徑筆記: 在雲裡走路', items=[WORKS[2]]), THEIR: dict(title='小明的星海', items=[row(THEIRS, THEIR)])}
+    asked, state_ = [], dict(fail=False)
+    def answer(route):
+        path = route.request.url.split('/api')[1]; asked.append((route.request.method, path))
+        if path.startswith('/similar/'): return route.fulfill(json=alike.get(path.split('/')[-1], dict(title=None, items=[])))
+        if not path.startswith('/books?'): return api(route)
+        if state_['fail']: return route.fulfill(status=500, body='')
+        found = next((v for k, v in books.items() if f'q={k}' in path), []); return route.fulfill(json=dict(total=len(found), items=found))
+    ctx.route('**/api/**', answer); sharing['peers'] = PEERS
+    g = ctx.new_page(); fits = lambda: g.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    cards = lambda: g.locator('.checked .card strong').all_inner_texts()
+    g.goto(URL + '/settings'); g.wait_for_selector('.share'); g.evaluate("void (navigator.mediaDevices && (navigator.mediaDevices.getUserMedia = () => new Promise(() => {})))")
+    g.click('nav >> text=掃描'); g.click('text=只檢查重複'); g.wait_for_selector('h1:has-text("檢查重複")'); ok('檢查：從掃描頁點進去，底部仍然在掃描', 'check=1' in g.url and g.locator('nav .router-link-active').inner_text().strip() == '掃描')
+    def enter(s): g.fill('[aria-label=ISBN]', s); g.click('form >> text=檢查'); g.wait_for_timeout(250)
+    enter(HAVE); ok('檢查：自己有的，也列出群組誰有', cards() == ['你已經有了'] and g.locator('.checked .title').all_inner_texts() == ['星海的盡頭', '小明的星海'] and g.locator('.checked .owner').all_inner_texts() == ['小明'], cards())
+    ok('檢查：ISBN 已經找到就不再比對書名', not any(p.startswith('/similar') for _, p in asked))
+    ok('檢查：看得到紙本或電子書和放在哪裡', '紙本 書房 A3、電子書 Readmoo 讀墨' in g.locator('.checked .card').inner_text(), g.locator('.checked .card').inner_text())
+    enter(THEIR); enter(NONE); ok('檢查：最新的在上面，分得出是誰有', cards() == ['沒有找到這本', '小明有這本', '你已經有了'], cards())
+    ok('檢查：同一本不會因為書名也相同而列兩次', g.locator('.checked .card >> nth=1').locator('.title').count() == 1)
+    g.screenshot(path=str(SHOTS / '54-檢查重複.png'), full_page=True); ok('檢查：手機不會橫向捲動', fits())
+    enter(NEAR); ok('檢查：ISBN 不同但書名相同時，說可能有', cards()[0] == '你可能已經有了' and '書名相同，ISBN 不同' in g.locator('.checked .card').first.inner_text(), cards()); g.screenshot(path=str(SHOTS / '56-可能已經有.png'))
+    enter(HAVE); ok('檢查：同一本再查一次移到最上面，不重複列出', cards() == ['你已經有了', '你可能已經有了', '沒有找到這本', '小明有這本'], cards())
+    enter('0-306-40615-2'); ok('檢查：10 碼和連字號轉成 13 碼', len(cards()) == 4 and f'q={ISBN}' in asked[-1][1], asked[-1])
+    count = len(asked); enter('9780306406158'); enter('0306406153'); ok('檢查：打錯時說不正確，不會說沒有', len(asked) == count and g.locator('main > div > [role=alert]').inner_text() == 'ISBN 不正確，請再檢查一次。' and len(cards()) == 4)
+    state_['fail'] = True; enter(SLOW); ok('檢查：查詢失敗不會說沒有', '伺服器錯誤' in cards()[0], cards()); state_['fail'] = False; g.click('text=再試一次'); g.wait_for_timeout(250); ok('檢查：可以再試一次，國圖沒收錄時說明沒有比對書名', cards()[0] == '沒有這個 ISBN' and '沒有比對書名' in g.locator('.checked .card').first.inner_text())
+    ok('檢查：沒有查外部書目，也沒有送出任何修改', all(m == 'GET' and not p.startswith('/lookup') for m, p in asked), asked)
+    ok('檢查：清單上沒有可以修改的東西', g.locator('.checked button, .checked input, .checked a').count() == 0)
+    g.set_viewport_size(dict(width=320, height=640)); ok('檢查：320px 不會橫向捲動', fits())
+    g.set_viewport_size(dict(width=1440, height=900)); g.wait_for_timeout(200); g.screenshot(path=str(SHOTS / '55-檢查電腦版.png')); ok('檢查：電腦版結果在右邊', fits() and g.locator('.checked').bounding_box()['x'] > g.locator('form').bounding_box()['x'] + 300)
+    g.click('text=回到新增'); g.wait_for_selector('.checked', state='detached'); ok('檢查：回到新增', 'check' not in g.url and g.locator('text=沒有 ISBN，直接手動新增').count() == 1)
+    sharing['peers'] = []; ctx.close()
 
 
 def test_organize(browser):
@@ -491,7 +542,7 @@ def test_wide(browser):
 
     for width, height in ((700, 900), (820, 1180), (932, 430), (1100, 800), (1400, 900), (1920, 1080), (2048, 1152), (2560, 1440)):
         g.set_viewport_size(dict(width=width, height=height)); wrong = []
-        for path in ('/?book=w1', '/?view=series', '/scan', '/names', '/import'):
+        for path in ('/?book=w1', '/?view=series', '/scan', '/scan?check=1', '/names', '/import'):
             g.goto(URL + path); g.wait_for_timeout(250)
             if g.evaluate('document.documentElement.scrollWidth > innerWidth'): wrong.append(path)
         ok(f'{width}px 不會橫向捲動', wrong == [], wrong or '')
@@ -521,6 +572,7 @@ def test_app(browser, readmoo_file):
     ok('沒登入也看得到隱私權政策', g.url.endswith('/privacy'))
     signed_in = True
 
+    g.goto(URL + '/scan?check=1'); g.wait_for_selector('.checked .card', timeout=20000); g.wait_for_timeout(1500); ok('檢查：相機掃到就查，停在鏡頭前不會重複', g.locator('.checked .card .sub').first.inner_text() == ISBN and g.locator('.checked .card').count() == 1)
     g.goto(URL + '/scan'); g.wait_for_selector('.card', timeout=20000)
     ok('掃碼：忽略價格條碼，認出 ISBN', g.locator('label:has-text("ISBN") input').input_value() == ISBN); shot('2-掃描')
     field = lambda n: g.input_value(f'.card label:has-text("{n}") input')
@@ -686,7 +738,7 @@ def test_app(browser, readmoo_file):
     g.goto(URL + '/settings'); g.click('.steps summary'); g.locator('.steps').screenshot(path=str(SHOTS / '40-安裝深色.png')); g.click('.segment >> text=跟隨系統'); ok('深淺：改回跟隨系統', not dark())
 
     g.set_viewport_size(dict(width=320, height=640))
-    for path in ('/', '/?view=series', '/scan', '/names', '/import', '/settings'):
+    for path in ('/', '/?view=series', '/scan', '/scan?check=1', '/names', '/import', '/settings'):
         g.goto(URL + path); g.wait_for_timeout(500); width = g.evaluate('document.documentElement.scrollWidth')
         ok(f'320px 不會橫向捲動 {path}', width == 320, width)
         ok(f'標題列有 logo {path}', g.locator('header.bar .logo').is_visible() and g.locator('header.bar h1').is_visible())
@@ -712,6 +764,7 @@ if __name__ == '__main__':
             test_update(browser)
             test_version(browser)
             test_group(browser)
+            test_check(browser)
             test_organize(browser)
             test_cover(browser)
             test_loading(browser)
