@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, type Ref } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { api, ApiError, groupLabel, isUploaded, messageOf, statusLabel, toShare, type EditionDetail, type Share, type Status, type WorkDetail } from '../api'
+import { api, ApiError, groupLabel, isUploaded, messageOf, statusLabel, toShare, type CopyDetail, type EditionDetail, type Share, type Status, type WorkDetail } from '../api'
 import { fromQuery, noQuery, toQuery, type Organize } from '../organize'
 import { inGroup } from '../sharing'
 import { mayLeave } from '../unsaved'
@@ -51,10 +51,17 @@ function closeOrganize() {
 /** 同名的主系列和系列只列一次，整理時開書所在的那個 */
 const seriesPath = (e: EditionDetail) => e.series.map((name, i) => ({ name, up: e.series.length - 1 - i })).filter((x, i) => x.name !== e.series[i + 1])
 
-const cover = computed(() => { const all = work.value?.editions.map((e) => e.coverUrl) ?? []; return all.find(isUploaded) ?? all.find((c) => c) })
+const several = computed(() => (work.value?.editions.length ?? 0) > 1)
+/** 看得到的每一張封面。同一個 ISBN 只有一本時封面跟著版本，有好幾本時每一本都可以有自己的，沒有就共用版本的 */
+const shown = (e: EditionDetail, c: CopyDetail) => c.coverUrl ?? e.coverUrl
+/** 封面存在哪裡：版本或某一本 */
+const holder = (e: EditionDetail, c: CopyDetail) => (c.coverUrl ? `copies/${c.id}` : `books/${e.id}`)
+const canChoose = computed(() => !work.value?.owner && new Set(work.value?.editions.flatMap((e) => e.copies.map((c) => shown(e, c))).filter(Boolean)).size > 1)
+const inUse = (e: EditionDetail, c: CopyDetail) => canChoose.value && shown(e, c) === work.value!.coverUrl
+const one = computed(() => { const e = work.value?.editions; return e?.length === 1 && e[0]!.copies.length === 1 ? shown(e[0]!, e[0]!.copies[0]!) : null })
 const roleLabel = (role: string) => (role === '著' ? '作者' : role === '譯' ? '譯者' : role)
 const credits = (e: EditionDetail) => [...new Set(e.authors.map((a) => a.role))].map((role) => ({ role, people: e.authors.filter((a) => a.role === role) }))
-const kind = (k: string) => (k === 'ebook' ? '電子書' : '紙本')
+const describe = (c: CopyDetail) => [c.kind === 'ebook' ? '電子書' : '紙本', c.platform || c.location, c.note].filter(Boolean).join('・')
 
 const shareHint = computed(() => {
   const s = work.value?.share
@@ -75,7 +82,7 @@ async function act(run: () => Promise<void>, last = false) {
   try { await run(); emit('changed'); if (last) emit('close'); else await load() } catch (e) { error.value = messageOf(e) } finally { busy.value = false }
 }
 function remove(e: EditionDetail) {
-  if (confirm(`刪除「${e.title}」${work.value!.editions.length > 1 ? '這個版本' : ''}？這個動作無法復原。`)) act(() => api.deleteBook(e.id), work.value!.editions.length === 1)
+  if (confirm(`刪除「${e.title}」${several.value ? '這個版本' : ''}？這個動作無法復原。`)) act(() => api.deleteBook(e.id), work.value!.editions.length === 1)
 }
 </script>
 
@@ -84,7 +91,7 @@ function remove(e: EditionDetail) {
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="!work && !error" class="empty loading">載入中…</p>
     <template v-if="work">
-      <img v-if="cover" class="cover" :src="cover" alt="" />
+      <img v-if="one" class="cover" :src="one" alt="" />
       <p v-if="work.owner" class="notice">{{ work.owner.name }}的書，只能看。</p>
       <template v-if="work.owner">
         <dl>
@@ -105,7 +112,8 @@ function remove(e: EditionDetail) {
       <section v-for="e in work.editions" :key="e.id" class="card">
         <BookEdit v-if="editing === e.id" :edition="e" @cancel="editing = ''" @saved="editing = ''; act(async () => {})" />
         <template v-else>
-        <h2>{{ e.title }}</h2>
+        <div class="edition"><img v-if="several && e.copies.length === 1 && shown(e, e.copies[0]!)" class="cover" :src="shown(e, e.copies[0]!)!" alt="" /><h2>{{ e.title }}</h2></div>
+        <p v-if="e.copies.length === 1 && inUse(e, e.copies[0]!)" class="hint">清單和封面牆用這張封面。</p>
         <dl>
           <template v-for="c in credits(e)" :key="c.role">
             <dt>{{ roleLabel(c.role) }}</dt>
@@ -135,16 +143,33 @@ function remove(e: EditionDetail) {
           </template>
           <template v-if="e.pubDate"><dt>出版日</dt><dd>{{ e.pubDate }}</dd></template>
           <template v-if="e.isbn"><dt>ISBN</dt><dd>{{ e.isbn }}</dd></template>
-          <dt>版本</dt>
-          <dd><span v-for="(c, i) in e.copies" :key="i">{{ [kind(c.kind), c.platform || c.location, c.note].filter(Boolean).join('・') }}</span></dd>
+          <template v-if="e.copies.length === 1"><dt>版本</dt><dd>{{ describe(e.copies[0]!) }}</dd></template>
           <template v-if="e.note"><dt>備註</dt><dd>{{ e.note }}</dd></template>
         </dl>
+        <ul v-if="e.copies.length > 1" class="plain copies" aria-label="同一個 ISBN 的每一本">
+          <li v-for="c in e.copies" :key="c.id">
+            <img v-if="shown(e, c)" class="cover" :src="shown(e, c)!" alt="" />
+            <div>
+              <p>{{ describe(c) }}</p>
+              <p v-if="inUse(e, c)" class="hint">清單和封面牆用這張封面。</p>
+              <div v-if="!work.owner" class="row wrap">
+                <CoverInput :label="shown(e, c) ? '換這本的封面' : '上傳這本的封面'" :disabled="busy" @pick="(image) => act(async () => { await api.uploadCover(`copies/${c.id}`, image) })" @error="error = $event" />
+                <button v-if="canChoose && shown(e, c) && !inUse(e, c)" :disabled="busy" @click="act(() => api.useCover(holder(e, c)))">清單改用這張封面</button>
+                <button v-if="c.coverUrl" :disabled="busy" @click="act(() => api.removeCover(`copies/${c.id}`))">{{ e.coverUrl ? '改回共用的封面' : '移除這本的封面' }}</button>
+              </div>
+            </div>
+          </li>
+        </ul>
         <div v-if="!work.owner" class="row wrap">
           <button @click="editing = e.id">編輯</button>
-          <CoverInput :label="e.coverUrl ? '換封面' : '上傳封面'" :disabled="busy" @pick="(image) => act(async () => { await api.uploadCover(e.id, image) })" @error="error = $event" />
-          <button v-if="isUploaded(e.coverUrl)" :disabled="busy" @click="act(() => api.removeCover(e.id))">移除上傳的封面</button>
-          <button v-if="work.editions.length > 1" :disabled="busy" @click="act(() => api.splitBook(e.id))">拆開</button>
-          <button class="danger" :disabled="busy" @click="remove(e)">{{ work.editions.length > 1 ? '刪除這個版本' : '刪除' }}</button>
+          <template v-if="e.copies.length === 1">
+            <CoverInput :label="shown(e, e.copies[0]!) ? '換封面' : '上傳封面'" :disabled="busy" @pick="(image) => act(async () => { await api.uploadCover(holder(e, e.copies[0]!), image) })" @error="error = $event" />
+            <button v-if="canChoose && shown(e, e.copies[0]!) && !inUse(e, e.copies[0]!)" :disabled="busy" @click="act(() => api.useCover(holder(e, e.copies[0]!)))">清單改用這張封面</button>
+            <button v-if="isUploaded(shown(e, e.copies[0]!))" :disabled="busy" @click="act(() => api.removeCover(holder(e, e.copies[0]!)))">移除上傳的封面</button>
+          </template>
+          <button v-else-if="isUploaded(e.coverUrl)" :disabled="busy" @click="act(() => api.removeCover(`books/${e.id}`))">移除共用的封面</button>
+          <button v-if="several" :disabled="busy" @click="act(() => api.splitBook(e.id))">拆開</button>
+          <button class="danger" :disabled="busy" @click="remove(e)">{{ several ? '刪除這個版本' : '刪除' }}</button>
         </div>
         </template>
       </section>

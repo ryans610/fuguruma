@@ -28,7 +28,9 @@ export interface WorkRow {
   owner?: Named | null
 }
 /** note 是這一本自己的說明；EditionDetail.note 是同一個 ISBN 共用的 */
-export interface CopyDetail { id?: string; kind: Kind; platform: string; location: string; note: string }
+export interface CopyDetail { id?: string; kind: Kind; platform: string; location: string; note: string
+  /** 這一本自己的封面，null 是和同一個 ISBN 的共用 */
+  coverUrl?: string | null }
 export interface EditionDetail extends Omit<Edition, 'copies'> {
   copies: CopyDetail[]
   coverUrl: string | null; note: string; seriesNo: number | null
@@ -36,7 +38,9 @@ export interface EditionDetail extends Omit<Edition, 'copies'> {
   series: string[]
   authors: (Credit & { canonical: string | null })[]
 }
-export interface WorkDetail { workId: string; status: Status; finishedOn: string | null; tags: string[]; aliases: string[]; editions: EditionDetail[]
+export interface WorkDetail { workId: string; status: Status; finishedOn: string | null;
+  /** 清單和封面牆用的那張 */
+  coverUrl: string | null; tags: string[]; aliases: string[]; editions: EditionDetail[]
   /** 自己的書才有。source 是哪一層決定的：這本書；系列、作者或出版社；使用者預設 */
   share?: { setting: boolean | null; shared: boolean; source: 'book' | 'rule' | 'default' }
   /** 群組成員的書才有，只能看 */
@@ -98,7 +102,7 @@ export const api = {
     return call<{ total: number; items: WorkRow[] }>('GET', `/books?${q}`)
   },
   /** 書名相同但 ISBN 不同的書。title 是國圖書目的書名，沒有收錄時是 null，也就沒有比對 */
-  similar: (isbn: string) => call<{ title: string | null; items: WorkRow[] }>('GET', `/similar/${isbn}`),
+  similar: (isbn: string) => call<{ title: string | null; items: WorkRow[]; volumes?: number[] }>('GET', `/similar/${isbn}`),
   /** 符合條件的全部。API 一次最多給 200 本 */
   allBooks: async (p: Record<string, string | number | boolean | undefined>) => {
     const all: WorkRow[] = []
@@ -109,7 +113,7 @@ export const api = {
     }
   },
   work: (id: string) => call<WorkDetail>('GET', `/works/${id}`),
-  addBook: (b: BookInput) => call<{ id: string; workId: string; isNew: boolean; similar: Suggestion[] }>('POST', '/books', b),
+  addBook: (b: BookInput) => call<{ id: string; workId: string; copyId: string; isNew: boolean; similar: Suggestion[] }>('POST', '/books', b),
   editBook: (id: string, b: BookEdit) => call<void>('PUT', `/books/${id}`, b),
   deleteBook: (id: string) => call<void>('DELETE', `/books/${id}`),
   setStatus: (workId: string, status: Status, finishedOn?: string) => call<void>('PUT', `/works/${workId}/status`, { status, finishedOn }),
@@ -117,8 +121,10 @@ export const api = {
   setAliases: (workId: string, aliases: string[]) => call<void>('PUT', `/works/${workId}/aliases`, { aliases }),
   /** 別名和書名交換 */
   swapTitle: (workId: string, alias: string) => call<void>('POST', `/works/${workId}/title`, { alias }),
-  uploadCover: (bookId: string, image: Blob) => call<{ coverUrl: string }>('PUT', `/books/${bookId}/cover`, image),
-  removeCover: (bookId: string) => call<void>('DELETE', `/books/${bookId}/cover`),
+  // of 是 books/… 或 copies/…：同一個 ISBN 共用的，或某一本自己的
+  uploadCover: (of: string, image: Blob) => call<{ coverUrl: string }>('PUT', `/${of}/cover`, image),
+  removeCover: (of: string) => call<void>('DELETE', `/${of}/cover`),
+  useCover: (of: string) => call<void>('PUT', `/${of}/main-cover`),
   sharing: () => call<Sharing>('GET', '/sharing'),
   setName: (name: string) => call<void>('PUT', '/sharing/name', { name }),
   setShareDefault: (share: Share) => call<void>('PUT', '/sharing', { share }),

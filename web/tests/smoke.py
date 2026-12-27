@@ -88,8 +88,8 @@ THEIRS = dict(work('w8', '小明的星海', '筆名甲', '小明的系列', 1, '
 def detail(i):
     w = next(w for w in WORKS + [THEIRS] if w['workId'] == i)
     more = dict(owner=w['owner']) if 'owner' in w else dict(share=dict(setting=None, shared=False, source='default'))
-    return dict(more, aliases=['星海的盡頭 原名'] if i in ('w1', 'w8') else [], workId=i, status=w['status'], finishedOn=w['finishedOn'], tags=w['tags'], editions=[
-        dict(e, coverUrl=w['coverUrl'], note='', seriesNo=w['seriesNo'], series=['大宇宙', '星海系列'] if w['series'] else [],
+    return dict(more, aliases=['星海的盡頭 原名'] if i in ('w1', 'w8') else [], workId=i, status=w['status'], finishedOn=w['finishedOn'], tags=w['tags'], coverUrl=w.get('listed', w['coverUrl']), editions=[
+        dict(e, coverUrl=e.get('cover', w['coverUrl']), note='', seriesNo=w['seriesNo'], series=['大宇宙', '星海系列'] if w['series'] else [],
              authors=[dict(name='筆名甲', role='著', canonical='測試作家'), dict(name='林靜', role='譯', canonical=None)]) for e in w['editions']])
 
 
@@ -105,7 +105,7 @@ def api(route):
     if path == '/me':
         return route.fulfill(json=dict(isAdmin=True)) if signed_in else route.fulfill(status=401, body='')
     if path.startswith('/lookup'):
-        return route.fulfill(json=dict(isbn=path.split('/')[-1], owned=None, ownedKinds=[], peers=['小明'] if sharing['peers'] else [], info=dict(title='山徑筆記', authors=[dict(name='陳志文', role='著')],
+        return route.fulfill(json=dict(isbn=path.split('/')[-1], owned=state.get('owned'), ownedKinds=['paper'] if state.get('owned') else [], peers=['小明'] if sharing['peers'] else [], info=dict(title='山徑筆記', authors=[dict(name='陳志文', role='著')],
                                        publisher='綠野書房', pubDate='2025/12', coverUrl=None, source='國家圖書館', series=[dict(name='山徑', no=3), dict(name='綠野文庫', no=None)])))
     if path.startswith('/similar/'):
         return route.fulfill(json=dict(title=None, items=[]))
@@ -124,7 +124,7 @@ def api(route):
         return route.fulfill(json=sharing)
     if path.startswith('/works/w') and method == 'GET':
         return route.fulfill(json=detail(path.split('/')[-1]))
-    fixed = {'/books': dict(id='x', workId='w9', isNew=True, similar=SIMILAR), '/works/suggestions': SIMILAR, '/series': SERIES, '/tags': [dict(name='散文', count=3), dict(name='科幻', count=1)],
+    fixed = {'/books': dict(id='x', workId='w9', copyId='cx', isNew=True, similar=SIMILAR), '/works/suggestions': SIMILAR, '/series': SERIES, '/tags': [dict(name='散文', count=3), dict(name='科幻', count=1)],
              '/import/readmoo': dict(added=2, attached=0, updated=0, unchanged=0), '/authors': AUTHORS, '/publishers': PUBLISHERS}
     return route.fulfill(json=fixed[path]) if path in fixed else route.fulfill(status=204, body='')
 
@@ -287,8 +287,9 @@ def test_check(browser):
     row = lambda w, isbn: dict(w, editions=[dict(e, isbn=isbn) for e in w['editions']])
     # NEAR：說明裡提到這個號碼，但不是這本書
     books = {HAVE: [WORKS[0], THEIRS], THEIR: [row(THEIRS, THEIR)], NONE: [], NEAR: [WORKS[2]]}
-    # NONE：國圖有收錄但沒有這本。NEAR：自己有別的版本。其他的國圖沒有收錄
-    alike = {NONE: dict(title='沒有的書', items=[]), NEAR: dict(title='山徑筆記: 在雲裡走路', items=[WORKS[2]]), THEIR: dict(title='小明的星海', items=[row(THEIRS, THEIR)])}
+    # NONE：查得到書名但沒有這本。NEAR：自己有別的版本。VAGUE：書名沒寫集數。其他的查不到書名
+    VAGUE = '9789571234601'
+    alike = {NONE: dict(title='沒有的書', items=[]), NEAR: dict(title='山徑筆記: 在雲裡走路', items=[WORKS[2]]), VAGUE: dict(title='星海的盡頭', items=[], volumes=[1, 2, 5]), THEIR: dict(title='小明的星海', items=[row(THEIRS, THEIR)])}
     asked, state_ = [], dict(fail=False)
     def answer(route):
         path = route.request.url.split('/api')[1]; asked.append((route.request.method, path))
@@ -312,8 +313,9 @@ def test_check(browser):
     enter(HAVE); ok('檢查：同一本再查一次移到最上面，不重複列出', cards() == ['你已經有了', '你可能已經有了', '沒有找到這本', '小明有這本'], cards())
     enter('0-306-40615-2'); ok('檢查：10 碼和連字號轉成 13 碼', len(cards()) == 4 and f'q={ISBN}' in asked[-1][1], asked[-1])
     count = len(asked); enter('9780306406158'); enter('0306406153'); ok('檢查：打錯時說不正確，不會說沒有', len(asked) == count and g.locator('main > div > [role=alert]').inner_text() == 'ISBN 不正確，請再檢查一次。' and len(cards()) == 4)
-    state_['fail'] = True; enter(SLOW); ok('檢查：查詢失敗不會說沒有', '伺服器錯誤' in cards()[0], cards()); state_['fail'] = False; g.click('text=再試一次'); g.wait_for_timeout(250); ok('檢查：可以再試一次，國圖沒收錄時說明沒有比對書名', cards()[0] == '沒有這個 ISBN' and '沒有比對書名' in g.locator('.checked .card').first.inner_text())
-    ok('檢查：沒有查外部書目，也沒有送出任何修改', all(m == 'GET' and not p.startswith('/lookup') for m, p in asked), asked)
+    state_['fail'] = True; enter(SLOW); ok('檢查：查詢失敗不會說沒有', '伺服器錯誤' in cards()[0], cards()); state_['fail'] = False; g.click('text=再試一次'); g.wait_for_timeout(250); ok('檢查：可以再試一次，查不到書名時說明只比對了 ISBN', cards()[0] == '沒有這個 ISBN' and '只比對了 ISBN' in g.locator('.checked .card').first.inner_text())
+    enter(VAGUE); ok('檢查：書名沒寫集數時列出已經有的集數', cards()[0] == '你有同名的書，請核對集數' and '第 1、2、5 集' in g.locator('.checked .card').first.inner_text(), cards()); g.screenshot(path=str(SHOTS / '57-集數不明.png'))
+    ok('檢查：沒有送出任何修改', all(m == 'GET' and not p.startswith('/lookup') for m, p in asked), asked)
     ok('檢查：清單上沒有可以修改的東西', g.locator('.checked button, .checked input, .checked a').count() == 0)
     g.set_viewport_size(dict(width=320, height=640)); ok('檢查：320px 不會橫向捲動', fits())
     g.set_viewport_size(dict(width=1440, height=900)); g.wait_for_timeout(200); g.screenshot(path=str(SHOTS / '55-檢查電腦版.png')); ok('檢查：電腦版結果在右邊', fits() and g.locator('.checked').bounding_box()['x'] > g.locator('form').bounding_box()['x'] + 300)
@@ -379,6 +381,21 @@ def test_cover(browser):
     before = len(sent); pick.set_input_files(TMP / 'bad.png'); g.wait_for_selector('.page [role=alert]'); ok('封面：不是圖片時說明原因，也不會送出', len(sent) == before and '不是可以用的圖片' in g.locator('.page [role=alert]').inner_text())
     WORKS[2]['coverUrl'] = '/api/covers/b4?v=1'; g.goto(URL + '/?book=w3'); g.wait_for_selector('.page img.cover'); g.wait_for_timeout(300); g.screenshot(path=str(SHOTS / '50-自己的封面.png'))
     g.click('text=移除上傳的封面'); g.wait_for_timeout(200); ok('封面：可以移除', sent[-1][:2] == ('DELETE', '/books/b4/cover'), sent[-1]); WORKS[2]['coverUrl'] = None
+    w1 = WORKS[0]; a, b = w1['editions']; wide = lambda: g.evaluate("document.querySelector('.page').scrollWidth"); card = lambda n: g.locator(f'.page .card >> nth={n}'); use = 'text=清單改用這張封面'
+    b['cover'] = w1['listed'] = '/api/covers/b2?v=1'; g.goto(URL + '/?book=w1'); g.wait_for_selector('.page .edition .cover')
+    ok('封面：有好幾個版本時各自顯示，只有一張時不用選', g.locator('.page .cover').count() == 1 and card(1).locator('.cover').count() == 1 and g.locator(use).count() == 0)
+    a['cover'] = w1['listed'] = '/api/covers/b1?v=1'; g.reload(); g.wait_for_selector(use)
+    ok('封面：說明清單用的是哪個版本', '清單和封面牆用這張' in card(0).inner_text() and g.locator(use).count() == 1); g.locator('.edition').first.scroll_into_view_if_needed(); g.wait_for_timeout(200); g.screenshot(path=str(SHOTS / '58-各版本的封面.png'))
+    w1['listed'] = b['cover']; card(1).locator(use).click(); g.wait_for_function("document.querySelectorAll('.page .card')[1].innerText.includes('清單和封面牆用')"); ok('封面：可以指定清單用哪個版本的', ('PUT', '/books/b2/main-cover') in [x[:2] for x in sent[-3:]], sent[-3:])
+    # 同一個 ISBN 的兩本
+    b.pop('cover'); w1['listed'] = a['cover']; a['copies'].append(dict(a['copies'][0], id='cb9', note='紀念精裝版')); g.reload(); g.wait_for_selector('.copies li'); li = lambda n: g.locator(f'.copies li >> nth={n}')
+    ok('封面：同一個 ISBN 有兩本時各自列出，還沒換之前共用', g.locator('.copies .cover').count() == 2 and '紀念精裝版' in li(1).inner_text() and g.locator(use).count() == 0 and g.locator('.edition .cover').count() == 0)
+    g.evaluate('delete window.uploaded'); li(1).locator('input[type=file]').set_input_files(TMP / 'photo.jpg'); g.wait_for_function('window.uploaded'); g.wait_for_timeout(300); ok('封面：只換那一本的', sent[-1][:2] == ('PUT', '/copies/cb9/cover'), sent[-1])
+    a['copies'][1]['coverUrl'] = '/api/covers/cb9?v=1'; g.reload(); g.wait_for_selector(use); ok('封面：換過的那本可以給清單用，也可以改回共用的', li(1).locator(use).count() == 1 and li(1).locator('text=改回共用的封面').count() == 1 and '清單和封面牆用這張' in li(0).inner_text())
+    li(1).scroll_into_view_if_needed(); g.wait_for_timeout(200); g.screenshot(path=str(SHOTS / '59-同一個ISBN的兩本.png'))
+    li(1).locator(use).click(); g.wait_for_timeout(200); ok('封面：清單改用某一本的', ('PUT', '/copies/cb9/main-cover') in [x[:2] for x in sent[-3:]], sent[-3:]); li(1).locator('text=改回共用的封面').click(); g.wait_for_timeout(200); ok('封面：改回共用的', ('DELETE', '/copies/cb9/cover') in [x[:2] for x in sent[-3:]], sent[-3:])
+    g.set_viewport_size(dict(width=320, height=640)); g.wait_for_timeout(300); g.screenshot(path=str(SHOTS / '61-每一本的封面320.png')); ok('封面：每一本的封面 320px 不會橫向捲動', wide() == 320, wide()); g.set_viewport_size(dict(width=390, height=844))
+    a['copies'].pop(); a.pop('cover'); w1.pop('listed')
     g.goto(URL + '/?book=w1'); g.click('[aria-label="把 星海的盡頭 原名 設為書名"]'); g.wait_for_timeout(200); ok('書名別名：和書名交換', sent[-1] == ('POST', '/works/w1/title', dict(alias='星海的盡頭 原名')), sent[-1])
     g.locator('.page .tags >> nth=1').scroll_into_view_if_needed(); g.screenshot(path=str(SHOTS / '51-別名交換.png'))
     for fails in (False, True):
@@ -387,6 +404,8 @@ def test_cover(browser):
         before = len(sent); g.click('.card .primary'); g.wait_for_selector('.card', state='detached'); names = [x[1] for x in sent[before:]]
         ok(f'新增：書存好後才上傳封面{"，失敗時說明書已經加入" if fails else ""}', names == ['/books', '/books/x/cover'] and (g.locator('[role=alert]:has-text("書已加入，但封面沒有上傳")').count() == 1) == fails, names)
     state['cover_fails'] = False
+    state['owned'] = dict(id='b4', title='山徑筆記'); g.goto(URL + '/scan'); g.fill('[aria-label=ISBN]', ISBN); g.click('text=查詢'); g.wait_for_selector('.card >> text=上傳這本的封面'); g.set_input_files('.card input[type=file]', TMP / 'photo.jpg'); g.wait_for_selector('.card .head img[src^="blob:"]'); g.screenshot(path=str(SHOTS / '60-再加一本.png'))
+    before = len(sent); g.click('.card .primary'); g.wait_for_selector('.card', state='detached'); names = [x[1] for x in sent[before:]]; ok('新增：已經有的書再加一本時，封面只給新的那本', names == ['/books', '/copies/cx/cover'], names); state['owned'] = None
     g.set_viewport_size(dict(width=320, height=640)); g.goto(URL + '/?book=w1'); g.wait_for_selector('.page .swap'); width = g.evaluate("document.querySelector('.page').scrollWidth"); ok('封面和別名：320px 不會橫向捲動', width == 320, width)
     ctx.close()
 

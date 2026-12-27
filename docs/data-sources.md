@@ -109,6 +109,57 @@ Checked on 2026-12-26 by downloading the files. Both use the Open Government Dat
 - 27311 has place, publisher and year in one field (`新北市 : 新文京開發出版股份有限公司, 2024.01`). 7502 has them separately, and `集叢` holds series and number (`職場競爭力Up`, `樂活 ; 8`).
 - The monthly list has no files before 2024-01: 201910, 202010 and 202312 return 404.
 
+### Older volumes of series, for 檢查重複
+
+Checked on 2026-12-27. `ncl.db` has few books from before 2022, so 檢查重複 often cannot find the title of an older paper volume.
+
+| Source | Result | Notes |
+|---|---|---|
+| Google Books, already integrated | 30 of 40 older volumes found by ISBN | Used by `/similar` when the NCL file has no record. Whether the titles include the volume number was not checked: the volume API answered 429 without a key |
+| Chinese Wikipedia, MediaWiki API | 614 Taiwanese ISBNs in 18 of 20 light novel and manga articles, 491 of them not in `ncl.db` | Volume tables list the Taiwanese ISBN. Popular series only, the table format varies, CC BY-SA. Answers 429 to about 15 parallel requests |
+| Open Library | 0 of the same 40 | About 104,000 books with a Taiwanese ISBN in total |
+| Wayback Machine copies of the monthly list | From 2024-01 only | Nothing older than what is already in use |
+| City and university libraries | See below | Nothing that adds books to Google Books |
+
+The 40 volumes came from the Wikipedia articles, so they lean towards popular series.
+
+### Book stores in Taiwan
+
+Checked on 2026-12-27. No store was found to offer a public API for book data. Store pages are made for buyers, so **no scraper is built**.
+
+| Store | Finding |
+|---|---|
+| 讀冊 TAAZE | ISBN search works without signing in and `robots.txt` allows it. **12 of 12 older light novel and manga volumes found, all titles with the volume number**, including the 5 that neither Google Books nor the universities have. Product pages carry JSON-LD and `books:isbn`. But its [terms](https://www.taaze.tw/static_act/member/index.htm) require written consent before using site content. **The best one to ask**: [cooperation page](https://www.taaze.tw/static_act/cooperation/index.htm) |
+| 博客來 | Its [terms](https://www.books.com.tw/data/qanda/servicepolicy.htm) also require written consent. `robots.txt` blocks AI bots, so its pages were not opened |
+| Readmoo 讀墨 | `robots.txt` disallows `/search/` and AI bots. No public developer program found. The library export in the user's own browser is a different matter and stays |
+| 金石堂 | One paper ISBN tried: nothing found, and a title search listed only ebook editions. `/api/` is disallowed |
+| BOOK☆WALKER, Pubu | `robots.txt` disallows filtered searches, or everything |
+| Kobo | Affiliate product feed through Rakuten Advertising. No program for Taiwan was found |
+
+- 誠品 answered 403 to the check. HyRead's `robots.txt` blocks AI bots, so it was not tried.
+- Scraping a database is legally unsettled in Taiwan: in the Lawsnote case the founders were convicted in 2025 and [acquitted on appeal on 2026-12-03](https://www.bnext.com.tw/article/93337/lawsnote-lawbank-second-instance-acquittal), which can still be appealed.
+
+### City and university library catalogues
+
+Checked on 2026-12-27 with 60 older books not in `ncl.db`, taken from Chinese Wikipedia: 30 light novel and manga volumes, 30 books by Taiwanese authors. Google Books knew 55 of them. The seven universities together knew 33, **all of which Google Books also has**, so connecting them would add no books, only cleaner publisher names.
+
+| Library | Way in | Light novels and manga | Taiwanese authors |
+|---|---|---|---|
+| 陽明交大 (NYCU) | Alma SRU | 7 of 30 | 23 of 30 |
+| 清大 (NTHU) | Alma SRU | 0 | 19 |
+| 成大 (NCKU) | Alma SRU | 0 | 16 |
+| 中央 (NCU) | Alma SRU | 0 | 15 |
+| 政大 (NCCU) | Alma SRU | 0 | 14 |
+| 中山 (NSYSU) | Alma SRU | 1 | 14 |
+| 臺大 (NTU) | Alma SRU | 0 | 8 |
+| 臺師大 (NTNU) | None. WebPAC PRO, and its `robots.txt` disallows search, records and Z39.50 | | |
+| 臺北市立圖書館 | None. The catalogue's `robots.txt` disallows everything, and no open data with ISBNs was found | | |
+| 新北市立圖書館 | None published. The catalogue's script is obfuscated and carries a key, so its private API was not tried | | |
+
+- SRU address: `https://<school>.alma.exlibrisgroup.com/view/sru/<institution code>?version=1.2&operation=searchRetrieve&recordSchema=marcxml&query=alma.isbn=…`, for example `ntu` with `886NTU_INST` and `nycu` with `886UST_NYCU`. It returns MARC and answered in 1 to 3 seconds for 20 ISBNs.
+- Alma's SRU is [off by default and switched on by each library](https://knowledge.exlibrisgroup.com/Alma/Product_Documentation/010Alma_Online_Help_(English)/090Integrations_with_External_Systems/030Resource_Management/190SRU_SRW_Search), and needs no account here. None of the schools was found to say that others may use it, so **ask the library before using it regularly**, and never for bulk copies.
+- Both city libraries release the text of their websites for reuse, but that is not an offer of an interface to the catalogue.
+
 ### NBINet live lookup (older books in Taiwan)
 
 A union catalogue of libraries across Taiwan. It moved to Ex Libris Alma in September 2026, and SMRT was merged into it. The old Z39.50 address `nbinet3.ncl.edu.tw:210/INNOPAC` no longer works.

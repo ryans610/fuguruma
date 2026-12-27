@@ -10,7 +10,7 @@ public sealed class CoverRow
     public byte[] Image { get; set; } = [];
 }
 
-/// <summary>自己上傳的封面，存在資料庫。前端會先縮小再上傳。</summary>
+/// <summary>自己上傳的封面，存在資料庫。通常一個 ISBN 一張，同一個 ISBN 的某一本也可以有自己的。前端會先縮小再上傳。</summary>
 public static class CoverEndpoints
 {
     public const string Prefix = "/api/covers/";
@@ -31,14 +31,13 @@ public static class CoverEndpoints
         {
             var book = await db.Books.FirstOrDefaultAsync(b => b.Id == id, ct);
             if (book is null) return Results.NotFound();
-            var image = await ReadAsync(request, ct);
-            if (image is null) return Results.Problem("圖片太大，最多 1 MB", statusCode: 413);
-            if (TypeOf(image) is not { } type) return Results.Problem("只能用 JPEG、PNG 或 WebP 圖片", statusCode: 400);
+            var (image, type, problem) = await ReadImageAsync(request, ct);
+            if (problem is not null) return problem;
 
             var cover = await db.BookCovers.FirstOrDefaultAsync(c => c.BookId == id, ct);
             if (cover is null) db.BookCovers.Add(new BookCover { BookId = id, Type = type, Image = image, SourceUrl = book.CoverUrl });
             else (cover.Type, cover.Image) = (type, image);
-            book.CoverUrl = $"{Prefix}{id}?v={Convert.ToHexStringLower(SHA256.HashData(image))[..12]}";
+            book.CoverUrl = Url(id, image);
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { book.CoverUrl });
         });
@@ -52,6 +51,59 @@ public static class CoverEndpoints
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
+
+        // 同一個 ISBN 的兩本外觀不同時，某一本自己的封面
+        api.MapPut("/copies/{id:guid}/cover", async (Guid id, AppDb db, HttpRequest request, CancellationToken ct) =>
+        {
+            var copy = await db.Copies.FirstOrDefaultAsync(c => c.Id == id, ct);
+            if (copy is null) return Results.NotFound();
+            var (image, type, problem) = await ReadImageAsync(request, ct);
+            if (problem is not null) return problem;
+
+            var cover = await db.CopyCovers.FirstOrDefaultAsync(c => c.CopyId == id, ct);
+            if (cover is null) db.CopyCovers.Add(new CopyCover { CopyId = id, Type = type, Image = image });
+            else (cover.Type, cover.Image) = (type, image);
+            copy.CoverUrl = Url(id, image);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new { copy.CoverUrl });
+        });
+
+        api.MapDelete("/copies/{id:guid}/cover", async (Guid id, AppDb db, CancellationToken ct) =>
+        {
+            var cover = await db.CopyCovers.FirstOrDefaultAsync(c => c.CopyId == id, ct);
+            if (cover is null) return Results.NotFound();
+            (await db.Copies.FirstAsync(c => c.Id == id, ct)).CoverUrl = null;
+            db.CopyCovers.Remove(cover);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        // 清單上用這張封面
+        api.MapPut("/books/{id:guid}/main-cover", async (Guid id, AppDb db, CancellationToken ct) =>
+            await db.Books.FirstOrDefaultAsync(b => b.Id == id, ct) is { } book ? await UseAsync(db, book.WorkId, id, book.CoverUrl, ct) : Results.NotFound());
+        api.MapPut("/copies/{id:guid}/main-cover", async (Guid id, AppDb db, CancellationToken ct) =>
+            await db.Copies.Where(c => c.Id == id).Join(db.Books, c => c.BookId, b => b.Id, (c, b) => new { b.WorkId, c.CoverUrl }).FirstOrDefaultAsync(ct) is { } copy
+                ? await UseAsync(db, copy.WorkId, id, copy.CoverUrl, ct) : Results.NotFound());
+    }
+
+    /// <summary>一個作品只有一張，所以其他的要一起取消。</summary>
+    private static async Task<IResult> UseAsync(AppDb db, Guid work, Guid id, string? url, CancellationToken ct)
+    {
+        if (url is null) return Results.Problem("這一本沒有封面", statusCode: 400);
+        var books = await db.Books.Where(b => b.WorkId == work).ToListAsync(ct);
+        var ids = books.Select(b => b.Id).ToList();
+        foreach (var b in books) b.MainCover = b.Id == id;
+        foreach (var c in await db.Copies.Where(c => ids.Contains(c.BookId)).ToListAsync(ct)) c.MainCover = c.Id == id;
+        await db.SaveChangesAsync(ct);
+        return Results.NoContent();
+    }
+
+    private static string Url(Guid id, byte[] image) => $"{Prefix}{id}?v={Convert.ToHexStringLower(SHA256.HashData(image))[..12]}";
+
+    private static async Task<(byte[] Image, string Type, IResult? Problem)> ReadImageAsync(HttpRequest request, CancellationToken ct)
+    {
+        if (await ReadAsync(request, ct) is not { } image) return ([], "", Results.Problem("圖片太大，最多 1 MB", statusCode: 413));
+        return TypeOf(image) is { } type ? (image, type, null) : ([], "", Results.Problem("只能用 JPEG、PNG 或 WebP 圖片", statusCode: 400));
     }
 
     /// <summary>超過上限就停止讀取，回 null。</summary>

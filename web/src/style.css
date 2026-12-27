@@ -164,6 +164,8 @@ body:has(dialog[open]:not(.docked)) { overflow: hidden; }
 .page form:not(.row) { display: grid; gap: .875rem; }
 .page .card h2 { margin: 0; font-size: 1.125rem; line-height: 1.4; }
 .cover { width: 8rem; border-radius: .25rem; justify-self: center; }
+.edition { display: flex; gap: .875rem; align-items: center; } .edition .cover { flex: none; width: 5.5rem; } .edition h2 { min-width: 0; overflow-wrap: anywhere; }
+.copies { display: grid; } .copies li { display: flex; gap: .875rem; align-items: flex-start; border-top: 1px solid var(--line); padding: .875rem 0; } .copies .cover { flex: none; width: 5.5rem; } .copies div { display: grid; gap: .5rem; min-width: 0; flex: 1; } .copies .row { display: flex; } .copies button { max-width: 100%; white-space: normal; } .copies p { margin: 0; overflow-wrap: anywhere; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: .125rem .875rem; margin: 0; align-items: baseline; }
 dt { color: var(--muted); font-size: .875rem; }
 dd { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .75rem; padding: .375rem 0; min-width: 0; overflow-wrap: anywhere; }

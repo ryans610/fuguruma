@@ -8,8 +8,8 @@ import { spine } from '../theme'
 import PageHeader from './PageHeader.vue'
 import Scanner from './Scanner.vue'
 
-/** 先查藏書裡的 ISBN，自己沒有時再比對書名。不能修改，掃過的只留在畫面上。similar 是書名相同但 ISBN 不同的 */
-interface Check { isbn: string; busy: boolean; error: string; title: string | null; works: WorkRow[]; similar: WorkRow[] }
+/** 先查藏書裡的 ISBN，自己沒有時再比對書名。不能修改，掃過的只留在畫面上。similar 是書名相同但 ISBN 不同的，volumes 是查到的書名沒有寫集數時，自己有的同名集數 */
+interface Check { isbn: string; busy: boolean; error: string; title: string | null; works: WorkRow[]; similar: WorkRow[]; volumes: number[] }
 const checks = ref<Check[]>([])
 const camera = ref(!desk.value)
 const typed = ref('')
@@ -17,7 +17,7 @@ const wrong = ref('')
 const vFocus = { mounted: (el: HTMLElement) => { if (desk.value) el.focus() } }
 
 async function check(isbn: string) {
-  checks.value = [{ isbn, busy: true, error: '', title: null, works: [], similar: [] }, ...checks.value.filter((c) => c.isbn !== isbn)]
+  checks.value = [{ isbn, busy: true, error: '', title: null, works: [], similar: [], volumes: [] }, ...checks.value.filter((c) => c.isbn !== isbn)]
   const now = checks.value[0]!
   try {
     // 搜尋也會比對書名和說明，只留 ISBN 完全相同的
@@ -25,6 +25,7 @@ async function check(isbn: string) {
     if (mine(now.works)) return
     const found = await api.similar(isbn)
     now.title = found.title
+    now.volumes = found.volumes ?? []
     now.similar = found.items.filter((s) => !now.works.some((w) => w.workId === s.workId))
   } catch (e) { now.error = messageOf(e) } finally { now.busy = false }
 }
@@ -42,6 +43,7 @@ function result(c: Check) {
   if (c.error) return c.error
   if (mine(c.works)) return '你已經有了'
   if (mine(c.similar)) return '你可能已經有了'
+  if (c.volumes.length) return '你有同名的書，請核對集數'
   if (c.works.length) return `${who(c.works)}有這本`
   if (c.similar.length) return `${who(c.similar)}可能有這本`
   return c.title ? '沒有找到這本' : '沒有這個 ISBN'
@@ -69,11 +71,12 @@ const copies = (w: WorkRow) => w.editions.flatMap((e) => e.copies).map((c) => [c
     </div>
     <div>
       <ul v-if="checks.length" class="plain checked" aria-label="檢查過的書">
-        <li v-for="c in checks" :key="c.isbn" class="card" :class="{ have: mine(c.works), maybe: mine(c.similar) }">
+        <li v-for="c in checks" :key="c.isbn" class="card" :class="{ have: mine(c.works), maybe: mine(c.similar) || c.volumes.length }">
           <p class="row"><strong class="grow" :class="{ loading: c.busy }">{{ c.busy ? '查詢中…' : result(c) }}</strong><span class="sub">{{ c.isbn }}</span></p>
           <button v-if="c.error" @click="check(c.isbn)">再試一次</button>
           <p v-if="c.title" class="sub">{{ c.title }}</p>
-          <p v-else-if="!c.busy && !c.error && !mine(c.works)" class="sub">國圖書目沒有收錄，沒有比對書名。</p>
+          <p v-else-if="!c.busy && !c.error && !mine(c.works)" class="sub">各個來源都查不到書名，只比對了 ISBN。</p>
+          <p v-if="c.volumes.length">這本的書名沒有寫集數。你已經有第 {{ c.volumes.join('、') }} 集。</p>
           <div v-for="w in [...c.works, ...c.similar]" :key="w.workId" class="book" :style="{ '--spine': spine(w.series ?? w.authors ?? w.title) }">
             <span class="title">{{ w.title }}</span>
             <span v-if="w.authors" class="sub">{{ w.authors }}</span>
@@ -84,7 +87,7 @@ const copies = (w: WorkRow) => w.editions.flatMap((e) => e.copies).map((c) => [c
           </div>
         </li>
       </ul>
-      <p class="hint">同一本書的紙本和電子書 ISBN 通常不一樣，所以沒有時會再用國圖書目的書名和集數找。國圖沒有收錄的書只能比對 ISBN。<template v-if="inGroup">群組成員沒開放的書也不會列出。</template></p>
+      <p class="hint">同一本書的紙本和電子書 ISBN 通常不一樣，所以沒有時會再用書名和集數找。書名先查國圖書目，沒有才查 Google Books 和 Open Library。<template v-if="inGroup">群組成員沒開放的書也不會列出。</template></p>
     </div>
   </main>
 </template>

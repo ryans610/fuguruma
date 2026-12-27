@@ -274,12 +274,18 @@ select pg_temp.eq('只剩個別開放的書，和開放的系列底下那一層�
 select pg_temp.be('a');
 insert into book_cover select owner_id, id, 'image/png', '\x89504e47' from book where title in ('第一集', '第二集');
 create temp table shot as select title, id from book where title in ('第一集', '第二集');
+insert into copy_cover select distinct on (book_id) owner_id, id, 'image/png', '\x89504e47' from copy where book_id in (select id from shot);
+insert into shot select '這一本：' || s.title, c.copy_id from copy_cover c join copy k on k.id = c.copy_id join shot s on s.id = k.book_id;
 select pg_temp.be('b');
 select pg_temp.eq('群組看得到開放的封面', (select count(*) from cover_image((select id from shot where title = '第一集'))), 1::bigint);
 select pg_temp.eq('沒開放的封面看不到', (select count(*) from cover_image((select id from shot where title = '第二集'))), 0::bigint);
 select pg_temp.eq('封面資料表讀不到別人的', (select count(*) from book_cover), 0::bigint);
+select pg_temp.eq('某一本的封面也一樣：開放的', (select count(*) from cover_image((select id from shot where title = '這一本：第一集'))), 1::bigint);
+select pg_temp.eq('某一本的封面也一樣：沒開放的', (select count(*) from cover_image((select id from shot where title = '這一本：第二集'))), 0::bigint);
+select pg_temp.eq('某一本的封面資料表讀不到別人的', (select count(*) from copy_cover), 0::bigint);
+select pg_temp.eq('直接問別人的作品用哪張封面', work_cover((select "WorkId" from search_shared_books('', null, null, null, null, null, null, null, 1, 0))), null);
 select pg_temp.be('d');
-select pg_temp.eq('不同群組看不到封面', (select count(*) from cover_image((select id from shot where title = '第一集'))), 0::bigint);
+select pg_temp.eq('不同群組看不到封面', (select count(*) from shot s, cover_image(s.id)), 0::bigint);
 select pg_temp.be('b');
 
 -- 看得到也不能改

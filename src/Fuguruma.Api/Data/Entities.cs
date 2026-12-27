@@ -123,6 +123,15 @@ public sealed class BookCover : IOwned
     public string? SourceUrl { get; set; }
 }
 
+/// <summary>某一本自己的封面，和同一個 ISBN 的其他本外觀不同時才有。</summary>
+public sealed class CopyCover : IOwned
+{
+    public Guid OwnerId { get; set; }
+    public Guid CopyId { get; set; }
+    public required string Type { get; set; }
+    public required byte[] Image { get; set; }
+}
+
 /// <summary>同一本書的不同版本共用一個 Work，閱讀狀態記在這裡。</summary>
 public sealed class Work : IOwned
 {
@@ -146,6 +155,8 @@ public sealed class Book : IOwned
     public decimal? SeriesNo { get; set; }
     public string PubDate { get; set; } = "";
     public string? CoverUrl { get; set; }
+    /// <summary>清單和封面牆用這張封面。都沒有指定時的順序在 011 的 work_cover。</summary>
+    public bool MainCover { get; set; }
     public string Note { get; set; } = "";
 }
 
@@ -168,6 +179,9 @@ public sealed class Copy : IOwned
     /// <summary>這一本自己的說明，例如錯印版。Book.Note 是同一個 ISBN 共用的。</summary>
     public string Note { get; set; } = "";
     public string Location { get; set; } = "";
+    /// <summary>這一本自己的封面。null 是和同一個 ISBN 的共用 Book.CoverUrl。</summary>
+    public string? CoverUrl { get; set; }
+    public bool MainCover { get; set; }
     public string? Source { get; set; }
     public string? ExternalId { get; set; }
 }

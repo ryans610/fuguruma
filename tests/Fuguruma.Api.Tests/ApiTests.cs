@@ -40,7 +40,7 @@ public sealed class ApiTests(ApiFixture api)
         { "PUT", $"/api/authors/{Guid.Empty}" }, { "PUT", $"/api/publishers/{Guid.Empty}" }, { "PUT", $"/api/publishers/groups/{Guid.Empty}" },
         { "DELETE", $"/api/series/{Guid.Empty}" }, { "GET", "/api/publishers" }, { "POST", "/api/publishers/link" }, { "POST", "/api/publishers/group" },
         { "GET", "/api/sharing" }, { "PUT", "/api/sharing" }, { "PUT", "/api/sharing/name" }, { "PUT", $"/api/works/{Guid.Empty}/share" }, { "PUT", "/api/authors/share" }, { "PUT", $"/api/works/{Guid.Empty}/aliases" },
-        { "PUT", "/api/publishers/share" }, { "POST", $"/api/works/{Guid.Empty}/title" }, { "GET", $"/api/covers/{Guid.Empty}" }, { "PUT", $"/api/books/{Guid.Empty}/cover" }, { "DELETE", $"/api/books/{Guid.Empty}/cover" },
+        { "PUT", "/api/publishers/share" }, { "POST", $"/api/works/{Guid.Empty}/title" }, { "GET", $"/api/covers/{Guid.Empty}" }, { "PUT", $"/api/books/{Guid.Empty}/cover" }, { "PUT", $"/api/books/{Guid.Empty}/main-cover" }, { "PUT", $"/api/copies/{Guid.Empty}/cover" }, { "DELETE", $"/api/copies/{Guid.Empty}/cover" }, { "PUT", $"/api/copies/{Guid.Empty}/main-cover" }, { "DELETE", $"/api/books/{Guid.Empty}/cover" },
     };
 
     [Theory, MemberData(nameof(Protected))]
@@ -232,10 +232,10 @@ public sealed class ApiTests(ApiFixture api)
     }
 
     [Fact]
-    public async Task 用國圖的書名找其他版本而且不連外部網站()
+    public async Task 用國圖的書名找其他版本()
     {
         await using var app = api.CreateApp();
-        app.Web.GoogleBooks = _ => throw new InvalidOperationException("不該查外部網站");
+        app.Web.GoogleBooks = _ => throw new InvalidOperationException("國圖有收錄就不該查外部網站");
         var (a, b) = (await api.UserAsync(app: app), await api.UserAsync(app: app));
         await Group(a, b);
         await Ok(b, "/api/sharing", new { share = "open" });
@@ -261,9 +261,44 @@ public sealed class ApiTests(ApiFixture api)
         await Ok(a, $"/api/works/{Id(other, "workId")}/aliases", new { aliases = new[] { "國圖的書" } });
         Assert.Equal([("National Library", true)], (await Similar(ApiFixture.NclIsbn)).Items);
 
-        Assert.Null((await Similar(9780306406157)).Title);   // 國圖沒有收錄
         Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Get, "/api/similar/123"));
         Assert.Equal(0, app.Web.OpenLibraryCalls);
+    }
+
+    [Fact]
+    public async Task 國圖沒有收錄時用外部來源的書名找其他版本()
+    {
+        await using var app = api.CreateApp(googleBooksKey: "k");
+        var a = await api.UserAsync(app: app);
+        foreach (var no in new[] { 10, 2 }) await a.Post("/api/books", Book("風之谷物語", no: no, kind: "ebook"));
+        await a.Post("/api/books", Book("風之谷物語外傳(3)", kind: "ebook"));
+        var calls = 0;
+        void Answer(long isbn, string title) => app.Web.GoogleBooks = _ => { calls++; return JsonSerializer.Serialize(new { items = new[] { new { volumeInfo = new { title, authors = new[] { "甲" }, publisher = "乙", industryIdentifiers = new[] { new { identifier = $"{isbn}" } } } } } }); };
+        async Task<(string? Title, string?[] Items, int[] Volumes)> Similar(long isbn)
+        {
+            var r = await a.Get($"/api/similar/{isbn}");
+            return (r.GetProperty("title").GetString(), Titles(r), [.. r.GetProperty("volumes").EnumerateArray().Select(v => v.GetInt32())]);
+        }
+
+        var known = long.Parse(NewIsbn());
+        Answer(known, "風之谷物語 2");
+        Assert.Equivalent(("風之谷物語 2", new[] { "風之谷物語" }, Array.Empty<int>()), await Similar(known), strict: true);
+        var once = calls;
+        await Similar(known);
+        Assert.Equal(once, calls);   // 第二次用快取
+
+        // 書名沒有寫集數時分不出是哪一集，只列出已經有的集數
+        var unclear = long.Parse(NewIsbn());
+        Answer(unclear, "風之谷物語");
+        var r = await Similar(unclear);
+        Assert.Empty(r.Items);
+        Assert.Equal([2, 10], r.Volumes);
+
+        // 都查不到、來源故障
+        app.Web.GoogleBooks = _ => "{}";
+        Assert.Null((await Similar(long.Parse(NewIsbn()))).Title);
+        app.Web.GoogleBooks = _ => null;
+        Assert.Null((await Similar(long.Parse(NewIsbn()))).Title);
     }
 
     [Fact]
@@ -409,13 +444,84 @@ public sealed class ApiTests(ApiFixture api)
         Assert.Equal("https://img.example/1.jpg", await Cover());   // 換回原本的
         Assert.Equal(HttpStatusCode.NotFound, await a.Status(HttpMethod.Get, second!));
 
-        // 上傳的優先於其他版本的封面；刪書時一起刪掉
+        // 封面跟著版本，幫另一個版本換封面不會動到清單上的，除非指定；刪書時一起刪掉
         var two = await a.Post("/api/books", new { title = "有封面：二版", kind = "ebook" });
         Assert.Equal(HttpStatusCode.OK, (await a.Http.PutAsync($"/api/books/{Id(two, "id")}/cover", new ByteArrayContent(Jpeg))).StatusCode);
         await Ok(a, "/api/works/link", new { workIds = new[] { work, Id(two, "workId") } }, HttpMethod.Post);
-        Assert.StartsWith($"/api/covers/{Id(two, "id")}", await Cover());
+        Assert.Equal("https://img.example/1.jpg", await Cover());
+        var uploaded = $"/api/covers/{Id(two, "id")}";
+        Assert.Equal(HttpStatusCode.NotFound, await b.Status(HttpMethod.Put, $"/api/books/{Id(two, "id")}/main-cover"));
+        await Ok(a, $"/api/books/{Id(two, "id")}/main-cover", new { });
+        Assert.StartsWith(uploaded, await Cover());
+        Assert.Equal(await Cover(), (await a.Get($"/api/works/{work}")).GetProperty("coverUrl").GetString());
+        await Ok(a, $"/api/works/{work}/share", new { share = "open" });   // 連在一起時有一邊沒開放就不開放
+        Assert.StartsWith(uploaded, (await b.Get("/api/books?owner=all")).GetProperty("items")[0].GetProperty("coverUrl").GetString());   // 群組看到的也一樣
+        await Ok(a, $"/api/books/{book}/main-cover", new { });
+        Assert.Equal("https://img.example/1.jpg", await Cover());   // 換一個指定，原本的就取消
+        await Ok(a, $"/api/books/{Id(two, "id")}/main-cover", new { });
         await Ok(a, $"/api/books/{Id(two, "id")}", new { }, HttpMethod.Delete);
+        Assert.Equal("https://img.example/1.jpg", await Cover());
+        Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Put, $"/api/books/{Id(await a.Post("/api/books", Book("沒有封面")), "id")}/main-cover"));
         Assert.Equal(0L, await api.ScalarAsync($"select count(*) from book_cover where owner_id = '{a.Id}'"));
+    }
+
+    [Fact]
+    public async Task 同一個ISBN的兩本各有封面()
+    {
+        var (a, b, c) = (await api.UserAsync(), await api.UserAsync(), await api.UserAsync());
+        await Group(a, b);
+        var isbn = NewIsbn();
+        object Input(string note) => new { isbn, title = "首部曲", kind = "paper", coverUrl = "https://img.example/1.jpg", copyNote = note };
+        var (plain, special) = (await a.Post("/api/books", Input("")), await a.Post("/api/books", Input("紀念精裝版")));
+        Assert.Equal(Id(plain, "id"), Id(special, "id"));   // 還是同一筆書
+        var (work, copy) = (Id(special, "workId"), Id(special, "copyId"));
+        async Task<HttpResponseMessage> Put(TestUser u, byte[] image) => await u.Http.PutAsync($"/api/copies/{copy}/cover", new ByteArrayContent(image));
+        async Task<(string? List, string? Book, string?[] Copies)> Covers()
+        {
+            var d = await a.Get($"/api/works/{work}");
+            var list = (await a.Get("/api/books")).GetProperty("items")[0].GetProperty("coverUrl").GetString();
+            Assert.Equal(list, d.GetProperty("coverUrl").GetString());
+            var e = d.GetProperty("editions")[0];
+            return (list, e.GetProperty("coverUrl").GetString(), [.. e.GetProperty("copies").EnumerateArray().Select(x => x.GetProperty("coverUrl").GetString())]);
+        }
+
+        Assert.Equal(HttpStatusCode.OK, (await Put(a, Jpeg)).StatusCode);
+        var (list, shared, copies) = await Covers();
+        Assert.Equal(("https://img.example/1.jpg", "https://img.example/1.jpg"), (list, shared));   // 另一本和清單都不受影響
+        Assert.Null(copies[0]);
+        Assert.StartsWith($"/api/covers/{copy}?v=", copies[1]);
+
+        // 群組看得到的範圍和書一樣，別人改不了
+        var url = copies[1]!;
+        Assert.Equal(HttpStatusCode.OK, await a.Status(HttpMethod.Get, url));
+        Assert.Equal(HttpStatusCode.NotFound, await b.Status(HttpMethod.Get, url));
+        await Ok(a, $"/api/works/{work}/share", new { share = "open" });
+        Assert.Equal(HttpStatusCode.OK, await b.Status(HttpMethod.Get, url));
+        Assert.Equal(HttpStatusCode.NotFound, await c.Status(HttpMethod.Get, url));
+        Assert.Equal(url, (await b.Get($"/api/works/{work}")).GetProperty("editions")[0].GetProperty("copies")[1].GetProperty("coverUrl").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await Put(b, Png)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, await b.Status(HttpMethod.Delete, $"/api/copies/{copy}/cover"));
+        Assert.Equal(HttpStatusCode.NotFound, await b.Status(HttpMethod.Put, $"/api/copies/{copy}/main-cover"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Put(a, "<svg/>"u8.ToArray())).StatusCode);
+
+        // 清單可以改用某一本的，再改回共用的
+        await Ok(a, $"/api/copies/{copy}/main-cover", new { });
+        Assert.Equal(url, (await Covers()).List);
+        await Ok(a, $"/api/books/{Id(plain, "id")}/main-cover", new { });
+        Assert.Equal("https://img.example/1.jpg", (await Covers()).List);
+        Assert.Equal(HttpStatusCode.BadRequest, await a.Status(HttpMethod.Put, $"/api/copies/{Id(plain, "copyId")}/main-cover"));   // 這本沒有自己的
+
+        // 編輯書不會弄丟；移除後回到共用的；刪掉那本時圖片也刪掉
+        var ids = (await a.Get($"/api/works/{work}")).GetProperty("editions")[0].GetProperty("copies").EnumerateArray().Select(x => new { id = Id(x, "id"), kind = "paper", note = "改過" }).ToArray();
+        await Ok(a, $"/api/books/{Id(plain, "id")}", new { title = "首部曲", isbn, copies = ids });
+        Assert.Equal(url, (await Covers()).Copies[1]);
+        await Ok(a, $"/api/copies/{copy}/main-cover", new { });
+        await Ok(a, $"/api/copies/{copy}/cover", new { }, HttpMethod.Delete);
+        Assert.Equal("https://img.example/1.jpg", (await Covers()).List);
+        Assert.Equal(HttpStatusCode.NotFound, await a.Status(HttpMethod.Get, url));
+        Assert.Equal(HttpStatusCode.OK, (await Put(a, Png)).StatusCode);
+        await Ok(a, $"/api/books/{Id(plain, "id")}", new { title = "首部曲", isbn, copies = ids[..1] });
+        Assert.Equal(0L, await api.ScalarAsync($"select count(*) from copy_cover where owner_id = '{a.Id}'"));
     }
 
     [Fact]

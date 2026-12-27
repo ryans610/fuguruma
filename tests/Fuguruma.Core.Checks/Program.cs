@@ -54,6 +54,8 @@ foreach (var (a, b) in new[]
 {
     ("龍使 (第7冊)", "龍使(8)"), ("龍使 (第7冊)", "龍使"), ("星海 (上)", "星海 (下)"), ("龍使 (7)(漫畫)", "龍使 (7)(小說)"), ("山徑筆記: 在雲裡走路", "山徑筆記：在海邊"), ("山徑筆記", "山徑筆記外傳"), ("史萊姆 (8)", "史萊姆 (8.5)"), ("!?", "……"), ("7", "8"),
 }) Check($"不同本：{a}／{b}", Same(a, b), false);
+Check("不看集數", TitleText.Parse("龍使. 7").IsSameSeries(TitleText.Parse("龍使")), true);
+Check("不看集數但書名不同", TitleText.Parse("龍使外傳. 7").IsSameSeries(TitleText.Parse("龍使")), false);
 Check("另外填的集數", TitleText.Parse("龍使").WithVolume(7m).IsSameBook(TitleText.Parse("龍使. 7")), true);
 
 Console.WriteLine(failed == 0 ? "全部通過" : $"{failed} 項失敗");

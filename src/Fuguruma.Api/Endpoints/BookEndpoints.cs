@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Fuguruma.Api.Data;
 using Fuguruma.Api.Lookup;
@@ -60,11 +61,11 @@ public static class BookEndpoints
             return Results.Ok(new { isbn = n.ToString(), owned, ownedKinds, peers, info = await lookup.FindAsync(n, ct) });
         });
 
-        // 買書前檢查重複：同一本書的其他版本 ISBN 不同，改用書名找。只查包在映像檔裡的國圖書目，不連外部網站
-        api.MapGet("/similar/{isbn}", async (string isbn, AppDb db, NclIndex ncl, CancellationToken ct) =>
+        // 買書前檢查重複：同一本書的其他版本 ISBN 不同，改用書名找。先查包在映像檔裡的國圖書目，沒有才查外部網站（有快取）
+        api.MapGet("/similar/{isbn}", async (string isbn, AppDb db, NclIndex ncl, LookupService lookup, CancellationToken ct) =>
         {
             if (!Isbn.TryNormalize(isbn, out var n)) return Results.Problem("ISBN 格式不正確", statusCode: 400);
-            if (await ncl.FindAsync(n, ct) is not { } info) return Results.Ok(new { title = (string?)null, items = Array.Empty<object>() });
+            if ((await ncl.FindAsync(n, ct) ?? await lookup.FindAsync(n, ct)) is not { } info) return Results.Ok(new { title = (string?)null, items = Array.Empty<object>(), volumes = Array.Empty<decimal>() });
             var wanted = TitleText.Parse(info.Title);
             var titles = await db.Database.SqlQuery<TitleRow>($"select * from visible_titles()").ToListAsync(ct);
             var rows = new List<BookRow>();
@@ -73,7 +74,11 @@ public static class BookEndpoints
                     ? await db.Database.SqlQuery<BookRow>($"select * from search_books({t.Title}, null, null, null, null, null, null, 200, 0)").ToListAsync(ct)
                     : [.. await db.Database.SqlQuery<SharedBookRow>($"select * from search_shared_books({t.Title}, null, null, null, null, null, null, null, 200, 0)").ToListAsync(ct)])
                     .Where(r => r.WorkId == t.WorkId));
-            return Results.Ok(new { title = info.Title, items = rows.Select(Item) });
+            // 查到的書名沒有寫集數，自己又有同名的好幾集：分不出是哪一集，列出已經有的集數讓人自己看
+            var volumes = rows.Count > 0 || wanted.Volume != "" ? [] : titles.Where(t => t.Mine)
+                .Select(t => TitleText.Parse(t.Title).WithVolume(t.SeriesNo)).Where(t => t.IsSameSeries(wanted))
+                .Select(t => decimal.TryParse(t.Volume, CultureInfo.InvariantCulture, out var v) ? v : (decimal?)null).OfType<decimal>().Distinct().Order().ToList();
+            return Results.Ok(new { title = info.Title, items = rows.Select(Item), volumes });
         });
 
         api.MapGet("/books", async (string? q, Guid? person, Guid? publisher, Guid? group, string? series, bool? direct, string? kind, string? status, string? tag, string? owner, string? share, int? limit, int? offset, AppDb db, CancellationToken ct) =>
@@ -151,11 +156,12 @@ public static class BookEndpoints
                 db.Books.Add(book);
                 await SetAuthorsAsync(db, book.Id, r.Authors ?? [], ct);
             }
-            db.Copies.Add(new Copy { BookId = book.Id, Kind = r.Kind, Platform = r.Platform?.Trim() ?? "", Location = r.Location?.Trim() ?? "", Note = r.CopyNote?.Trim() ?? "" });
+            var added = new Copy { BookId = book.Id, Kind = r.Kind, Platform = r.Platform?.Trim() ?? "", Location = r.Location?.Trim() ?? "", Note = r.CopyNote?.Trim() ?? "" };
+            db.Copies.Add(added);
             await db.SaveChangesAsync(ct);
             // 順便看看是不是已經有同一本書的其他版本
             var similar = isNew ? await WorkEndpoints.SuggestAsync(db, book.WorkId, ct) : [];
-            return Results.Ok(new { book.Id, book.WorkId, isNew, similar });
+            return Results.Ok(new { book.Id, book.WorkId, copyId = added.Id, isNew, similar });
         });
 
         api.MapPut("/books/{id:guid}", async (Guid id, BookEdit r, AppDb db, CancellationToken ct) =>

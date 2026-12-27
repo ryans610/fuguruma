@@ -26,6 +26,7 @@ public sealed partial class AppDb(DbContextOptions<AppDb> options, ICurrentUser 
     public DbSet<AuthorShare> AuthorShares => Set<AuthorShare>();
     public DbSet<PublisherShare> PublisherShares => Set<PublisherShare>();
     public DbSet<BookCover> BookCovers => Set<BookCover>();
+    public DbSet<CopyCover> CopyCovers => Set<CopyCover>();
     public DbSet<Work> Works => Set<Work>();
     public DbSet<Book> Books => Set<Book>();
     public DbSet<BookAuthor> BookAuthors => Set<BookAuthor>();
@@ -43,6 +44,7 @@ public sealed partial class AppDb(DbContextOptions<AppDb> options, ICurrentUser 
         b.Entity<AuthorShare>().HasKey(x => new { x.OwnerId, x.AuthorNameId });
         b.Entity<PublisherShare>().HasKey(x => new { x.OwnerId, x.PublisherNameId });
         b.Entity<BookCover>().HasKey(x => x.BookId);
+        b.Entity<CopyCover>().HasKey(x => x.CopyId);
         b.Entity<LookupCache>().HasKey(x => x.Isbn);
         b.Entity<LookupCache>().Property(x => x.Isbn).ValueGeneratedNever();
         b.Entity<LookupCache>().Property(x => x.Payload).HasColumnType("jsonb");
@@ -55,6 +57,7 @@ public sealed partial class AppDb(DbContextOptions<AppDb> options, ICurrentUser 
         b.Entity<AuthorShare>().HasQueryFilter(x => x.OwnerId == Owner);
         b.Entity<PublisherShare>().HasQueryFilter(x => x.OwnerId == Owner);
         b.Entity<BookCover>().HasQueryFilter(x => x.OwnerId == Owner);
+        b.Entity<CopyCover>().HasQueryFilter(x => x.OwnerId == Owner);
         b.Entity<Work>().HasQueryFilter(x => x.OwnerId == Owner);
         b.Entity<Book>().HasQueryFilter(x => x.OwnerId == Owner);
         b.Entity<BookAuthor>().HasQueryFilter(x => x.OwnerId == Owner);

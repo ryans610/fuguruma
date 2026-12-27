@@ -47,6 +47,9 @@ public sealed partial record TitleText(string Name, string Subtitle, string Volu
         return Name == other.Name && (Volume != "" || Subtitle == "" || other.Subtitle == "");
     }
 
+    /// <summary>不看集數。用在查到的書名沒有寫集數的時候</summary>
+    public bool IsSameSeries(TitleText other) => (this with { Volume = "" }).IsSameBook(other with { Volume = "" });
+
     // 專案設定了 InvariantGlobalization，string.Normalize 不會做任何事
     private static string HalfWidth(string s) => string.Concat(s.Select(c => c is >= '\uff01' and <= '\uff5e' ? (char)(c - 0xfee0) : c == '\u3000' ? ' ' : c));
 

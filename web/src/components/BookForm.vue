@@ -42,7 +42,7 @@ async function save() {
       platform: b.kind === 'ebook' ? b.platform : '', location: b.kind === 'paper' ? b.location : '' })
     try { localStorage.setItem('last-copy', JSON.stringify({ kind: b.kind, platform: b.platform, location: b.location })) } catch { /* 無痕模式 */ }
     // 書已經存好了，封面失敗不能讓人再按一次儲存
-    const warning = cover.value ? await api.uploadCover(r.id, cover.value).then(() => '', (e) => `書已加入，但封面沒有上傳：${messageOf(e)}。可以在詳細資料再試一次。`) : ''
+    const warning = cover.value ? await api.uploadCover(props.ownedTitle ? `copies/${r.copyId}` : `books/${r.id}`, cover.value).then(() => '', (e) => `書已加入，但封面沒有上傳：${messageOf(e)}。可以在詳細資料再試一次。`) : ''
     emit('saved', b.title, r.workId, r.similar, warning)
   } catch (e) { error.value = messageOf(e) } finally { busy.value = false }
 }
@@ -58,9 +58,10 @@ async function save() {
       <label class="grow">書名<input v-model="f.title" required :readonly="!!ownedTitle" /></label>
     </div>
 
-    <div v-if="!ownedTitle" class="row wrap">
-      <CoverInput :label="preview ? '換封面' : '上傳封面'" :disabled="busy" @pick="cover = $event; error = ''" @error="error = $event" />
+    <div class="row wrap">
+      <CoverInput :label="ownedTitle ? '上傳這本的封面' : preview ? '換封面' : '上傳封面'" :disabled="busy" @pick="cover = $event; error = ''" @error="error = $event" />
       <button v-if="cover" type="button" class="quiet" :disabled="busy" @click="cover = null">不用這張</button>
+      <span v-if="ownedTitle" class="hint">外觀和原本那本不同時才需要，例如紀念版。</span>
     </div>
     <BookFields v-if="!ownedTitle" v-model="f" :isbn-locked="!!isbn" :hints="info?.series" />
 
