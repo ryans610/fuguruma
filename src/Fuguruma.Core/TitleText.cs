@@ -35,6 +35,13 @@ public sealed partial record TitleText(string Name, string Subtitle, string Volu
         return new(Key(parts[0]), parts.Length > 1 ? Key(parts[1]) : "", Number(volume.Groups["v"].Value), medium);
     }
 
+    /// <summary>先粗略看書名開頭，不用整個拆解。開頭是括號（「【電子書】…」）或「輕小說」時看不出來，一律當成可能</summary>
+    public static bool MayStartWith(string title, IReadOnlySet<char> starts)
+    {
+        var s = HalfWidth(title.Length > 3 ? title[..3] : title).ToLowerInvariant();
+        return s == "" || !char.IsLetterOrDigit(s[0]) || s == "輕小說" || starts.Contains(Same(s[0]));
+    }
+
     /// <summary>另外填了集數的書，書名裡可能沒有寫</summary>
     public TitleText WithVolume(decimal? no) => Volume == "" && no is { } n ? this with { Volume = Number(n.ToString(CultureInfo.InvariantCulture)) } : this;
 
@@ -57,9 +64,11 @@ public sealed partial record TitleText(string Name, string Subtitle, string Volu
     private static string Key(string s)
     {
         var key = new StringBuilder();
-        foreach (var c in s.Split('=')[0]) if (char.IsLetterOrDigit(c)) key.Append(c switch { '祕' => '秘', '臺' => '台', '裏' => '裡', _ => c });
+        foreach (var c in s.Split('=')[0]) if (char.IsLetterOrDigit(c)) key.Append(Same(c));
         return key.ToString();
     }
+
+    private static char Same(char c) => c switch { '祕' => '秘', '臺' => '台', '裏' => '裡', _ => c };
 
     private static string Number(string v) => decimal.TryParse(v, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var n) ? n.ToString("0.###", CultureInfo.InvariantCulture) : v;
 }

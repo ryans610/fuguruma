@@ -34,7 +34,7 @@ public sealed class ApiTests(ApiFixture api)
     public static TheoryData<string, string> Protected => new()
     {
         { "GET", "/api/me" }, { "GET", "/api/books" }, { "POST", "/api/books" }, { "DELETE", $"/api/books/{Guid.Empty}" }, { "POST", $"/api/books/{Guid.Empty}/split" },
-        { "GET", "/api/series" }, { "GET", "/api/lookup/9780306406157" }, { "GET", "/api/similar/9780306406157" }, { "PUT", $"/api/works/{Guid.Empty}/status" }, { "POST", "/api/works/link" },
+        { "GET", "/api/series" }, { "GET", "/api/translators" }, { "POST", "/api/translators" }, { "GET", "/api/lookup/9780306406157" }, { "GET", "/api/similar/9780306406157" }, { "PUT", $"/api/works/{Guid.Empty}/status" }, { "POST", "/api/works/link" },
         { "GET", "/api/works/suggestions" }, { "POST", "/api/import/readmoo" }, { "GET", "/api/authors" }, { "POST", "/api/authors/link" },
         { "GET", $"/api/works/{Guid.Empty}" }, { "POST", "/api/series/group" }, { "PUT", $"/api/series/{Guid.Empty}" },
         { "PUT", $"/api/books/{Guid.Empty}" }, { "POST", "/api/series/merge" }, { "PUT", $"/api/works/{Guid.Empty}/tags" }, { "GET", "/api/tags" }, { "POST", "/api/tags/rename" },
@@ -1497,6 +1497,47 @@ public sealed class ApiTests(ApiFixture api)
     }
 
     [Fact]
+    public async Task 替缺譯者的書找譯者()
+    {
+        var (a, b) = (await api.UserAsync(), await api.UserAsync());
+        object Volume(string title, decimal? no, string? isbn, params (string Name, string Role)[] authors) => new
+        {
+            title = title + _tag + "書", series = "補" + _tag + "系列", seriesNo = no, kind = "paper", isbn, publisher = "尖端出版", authors = authors.Select(x => new { name = x.Name + _tag, role = x.Role }),
+        };
+        var isbn = NewIsbn();
+        await Catalog(long.Parse(isbn), "目錄" + _tag + "書", $$"""[{"name":"某甲{{_tag}}","role":"著"},{"name":"目錄譯者{{_tag}}","role":"譯"}]""");
+        var one = Id(await a.Post("/api/books", Volume("補一" + _tag, 1, isbn, ("某甲", "著"), ("目錄譯者", "著"))), "id");
+        var two = Id(await a.Post("/api/books", Volume("補二" + _tag, 2, null, ("某甲", "著"))), "id");
+        var has = Id(await a.Post("/api/books", Volume("補三" + _tag, 3, null, ("某甲", "著"), ("某譯", "譯"))), "id");
+        var single = Id(await a.Post("/api/books", new { title = "無關" + _tag + "書", kind = "paper" }), "id");
+        var theirs = Id(await b.Post("/api/books", Volume("補四" + _tag, 4, null, ("某甲", "著"))), "id");
+
+        var found = await a.Get("/api/translators");
+        Assert.Equal(3, found.GetProperty("missing").GetInt32());
+        string? Row(Guid id) => found.GetProperty("items").EnumerateArray().Where(i => Id(i, "bookId") == id)
+            .Select(i => $"{i.GetProperty("kind").GetString()}|{string.Join("、", i.GetProperty("names").EnumerateArray().Select(n => n.GetString()))}|{i.GetProperty("source").GetString()}".Replace(_tag, "")).SingleOrDefault();
+        Assert.Equal("isbn|目錄譯者|城邦", Row(one));
+        Assert.Equal("guess|目錄譯者|城邦", Row(two));   // ISBN 對到的前一集比後面那一集優先
+        Assert.Null(Row(has));
+        Assert.Null(Row(single));
+        Assert.Null(Row(theirs));
+        Assert.Equal(0, (await b.Get("/api/translators")).GetProperty("items").GetArrayLength());   // 別人的書不當成依據
+
+        var fill = new { items = new object[] { new { bookId = one, names = new[] { "目錄譯者" + _tag } }, new { bookId = two, names = new[] { " 新譯者" + _tag, "新譯者" + _tag, "" } }, new { bookId = single, names = new[] { "新譯者" + _tag } },
+            new { bookId = has, names = new[] { "不該寫入" } }, new { bookId = theirs, names = new[] { "不該寫入" } }, new { bookId = Guid.NewGuid(), names = new[] { "不該寫入" } } } };
+        Assert.Equal(3, (await a.Post("/api/translators", fill)).GetProperty("updated").GetInt32());
+        async Task<string> Authors(Guid id) => (string)(await api.ScalarAsync($"select coalesce(string_agg(n.name || a.role, '、' order by a.position), '') from book_author a join author_name n on n.id = a.author_name_id where a.book_id = '{id}'"))!;
+        Assert.Equal($"某甲{_tag}著、目錄譯者{_tag}譯", await Authors(one));   // 原本被列成作者
+        Assert.Equal($"某甲{_tag}著、新譯者{_tag}譯", await Authors(two));
+        Assert.Equal($"新譯者{_tag}譯", await Authors(single));
+        Assert.Equal($"某甲{_tag}著、某譯{_tag}譯", await Authors(has));
+        Assert.Equal($"某甲{_tag}著", await Authors(theirs));
+        Assert.Equal(0, (await a.Post("/api/translators", fill)).GetProperty("updated").GetInt32());
+        Assert.Equal(0, (await a.Post("/api/translators", new { })).GetProperty("updated").GetInt32());
+        Assert.Equal(0, (await a.Get("/api/translators")).GetProperty("missing").GetInt32());
+    }
+
+    [Fact]
     public async Task 舊格式的查書快取會重新查()
     {
         var isbn = long.Parse(NewIsbn());
@@ -1515,11 +1556,12 @@ public sealed class ApiTests(ApiFixture api)
         {
             await old.OpenAsync();
             await using var cmd = old.CreateCommand();
-            cmd.CommandText = "create table book (isbn integer primary key, title text, author text, publisher text, pub_date text, series text, rank integer); insert into book values (1, '舊的', '甲甲著', '社', '2024', '', 0)";
+            cmd.CommandText = "create table book (isbn integer primary key, title text, author text, publisher text, pub_date text, series text, rank integer); insert into book values (1, '舊的', '甲甲著', '社', '2024', '', 0), (2, '編譯館的書', '某某編譯', '社', '2024', '', 0)";
             await cmd.ExecuteNonQueryAsync();
         }
         var info = await new Fuguruma.Api.Lookup.NclIndex(new ConfigurationBuilder().AddInMemoryCollection([new("Ncl:Path", path)]).Build()).FindAsync(1, TestContext.Current.CancellationToken);
         Assert.Equal(("舊的", "", "", false), (info!.Title, info.Category, info.Binding, info.Restricted));
+        Assert.Empty(await new Fuguruma.Api.Lookup.NclIndex(new ConfigurationBuilder().AddInMemoryCollection([new("Ncl:Path", path)]).Build()).TranslatedAsync((_, _) => true, TestContext.Current.CancellationToken));
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         File.Delete(path);
     }

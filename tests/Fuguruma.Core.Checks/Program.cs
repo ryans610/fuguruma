@@ -72,5 +72,31 @@ Check("不看集數", TitleText.Parse("龍使. 7").IsSameSeries(TitleText.Parse(
 Check("不看集數但書名不同", TitleText.Parse("龍使外傳. 7").IsSameSeries(TitleText.Parse("龍使")), false);
 Check("另外填的集數", TitleText.Parse("龍使").WithVolume(7m).IsSameBook(TitleText.Parse("龍使. 7")), true);
 
+// 補譯者。左邊是自己缺譯者的書，右邊是已知譯者的（作者欄照國圖的寫法）
+string T((string Title, string? Series, decimal? No, string Publisher, string People, long? Isbn) mine, params (string Title, string Publisher, string Author, string Category, long Isbn)[] known)
+{
+    var need = new List<NeedsTranslator> { new(Guid.NewGuid(), Guid.NewGuid(), mine.Isbn, mine.Title, null, mine.Series, mine.No, mine.Publisher, [.. mine.People.Split('、', StringSplitOptions.RemoveEmptyEntries)]) };
+    var wants = TranslatorMatch.Filter(need);
+    var found = TranslatorMatch.Find(need, known.Where(k => wants(k.Title, k.Isbn)).Select(k => new KnownTranslator(k.Title, k.Publisher, AuthorText.Parse(k.Author), TranslatorMatch.MediumOf(k.Category, k.Author), "國圖", k.Isbn)));
+    return found is [var f] ? $"{f.Kind}:{string.Join("、", f.From.Authors.Where(a => a.Role == "譯").Select(a => a.Name))}" : "";
+}
+var novel7 = ("龍使. 7", "東立", "甲甲作; 小說譯者譯", "", 7L);
+var comic6 = ("龍使. 6", "東立", "甲甲原作; 乙乙漫畫; 漫畫譯者譯", "", 6L);
+Check("補譯者：ISBN 相同", T(("別的寫法", null, null, "", "", 7), novel7), "isbn:小說譯者");
+Check("補譯者：書名和集數相同", T(("龍使(07)", null, null, "東立出版社", "甲甲", null), novel7), "title:小說譯者");
+Check("補譯者：另外填的集數", T(("龍使", "龍使", 7, "", "甲甲", null), novel7), "title:小說譯者");
+Check("補譯者：其他集只是推測", T(("龍使(5)", null, null, "東立出版社", "甲甲", null), novel7), "guess:小說譯者");
+Check("補譯者：書名帶副標題時用系列找", T(("龍使外傳之海(5)", "龍使", null, "東立出版社", "甲甲", null), novel7), "guess:小說譯者");
+Check("補譯者：小說不用漫畫版的譯者", T(("龍使(6)(小說)", null, null, "東立出版社", "甲甲、丙丙", null), comic6), "");
+Check("補譯者：沒寫是小說，但沒有那位漫畫家", T(("龍使(6)", null, null, "東立出版社", "甲甲、丙丙", null), comic6, novel7), "guess:小說譯者");
+Check("補譯者：只列原作者的也是小說", T(("龍使(6)", null, null, "東立出版社", "甲甲", null), comic6), "");
+Check("補譯者：漫畫用漫畫版的譯者", T(("龍使(7)", null, null, "東立出版社", "甲甲、乙乙", null), comic6, novel7), "guess:漫畫譯者");
+Check("補譯者：漫畫只列漫畫家", T(("龍使(6)(漫畫)", null, null, "東立出版社", "乙乙", null), novel7, comic6), "title:漫畫譯者");
+Check("補譯者：漫畫不用小說的譯者", T(("龍使(7)(漫畫)", null, null, "東立出版社", "甲甲、乙乙", null), novel7), "");
+Check("補譯者：不同出版社不算", T(("龍使(7)", null, null, "尖端出版", "甲甲", null), novel7), "");
+Check("補譯者：作者不同不算", T(("龍使(7)", null, null, "東立出版社", "丁丁", null), novel7), "");
+Check("補譯者：最接近的前一集", T(("龍使(5)", null, null, "東立", "甲甲", null), novel7, ("龍使. 1", "東立", "甲甲作; 一譯", "", 1), ("龍使. 4", "東立", "甲甲作; 四號譯", "", 4)), "guess:四號");
+Check("同一家出版社", (TranslatorMatch.SamePublisher("臺灣角川", "台灣角川股份有限公司"), TranslatorMatch.SamePublisher("尖端出版", "城邦文化事業股份有限公司尖端出版"), TranslatorMatch.SamePublisher("東立", "青文出版社")), (true, true, false));
+
 Console.WriteLine(failed == 0 ? "全部通過" : $"{failed} 項失敗");
 return failed == 0 ? 0 : 1;

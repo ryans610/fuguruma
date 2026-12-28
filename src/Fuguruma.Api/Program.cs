@@ -75,6 +75,7 @@ var api = app.MapGroup("/api").RequireAuthorization();
 api.MapGet("/me", (ICurrentUser me) => Results.Ok(new { me.IsAdmin }));
 api.MapBooks();
 api.MapSeries();
+api.MapTranslators();
 api.MapWorks();
 api.MapAliases();
 api.MapSharing();

@@ -93,6 +93,14 @@ def detail(i):
              authors=[dict(name='筆名甲', role='著', canonical='測試作家'), dict(name='林靜', role='譯', canonical=None)]) for e in w['editions']])
 
 
+def hint(i, series, no, kind, name, source='國家圖書館'):
+    return {'bookId': f't{i}', 'title': f'{series} ({no})' if no else series, 'series': series if no else None, 'seriesNo': no, 'kind': kind, 'names': [name], 'from': f'{series}. 9', 'source': source}
+
+
+TRANSLATORS = [hint(1, '星海系列', 8, 'isbn', '林譯者'), hint(2, '山徑筆記', None, 'isbn', '王譯者', '城邦'), hint(3, '遠方的來信', None, 'title', '陳譯者'),
+               *[hint(10 + n, '書名非常長而且一直沒有結束的異世界冒險故事系列', n, 'guess', '李譯者') for n in range(1, 6)], *[hint(20 + n, '星海系列', n, 'guess', '林譯者', '你的藏書') for n in range(1, 4)]]
+
+
 def api(route):
     path, method = route.request.url.split('/api')[1], route.request.method
     if path.startswith('/covers/'):
@@ -112,6 +120,12 @@ def api(route):
     if path.startswith('/series/translators'):
         known = quote('山徑') in path
         return route.fulfill(json=dict(title='山徑 2' if known else None, no=2 if known else None, names=['林譯者', '王譯者'] if known else []))
+    if path == '/translators':
+        if method == 'POST':
+            state['filled'] = {i['bookId'] for i in route.request.post_data_json['items']}
+            return route.fulfill(json=dict(updated=len(state['filled'])))
+        left = [h for h in TRANSLATORS if h['bookId'] not in state.get('filled', ())]
+        return route.fulfill(json=dict(missing=len(left) + 5, items=left))
     if path.startswith('/books?'):
         found = [w for w in WORKS if ('status=' not in path or f"status={w['status']}" in path) and ('series=' not in path or ('series=s1' in path and w['series']))]
         if 'series=none' in path: found = [w for w in WORKS if not w['series']]
@@ -253,6 +267,7 @@ def test_import(browser):
     g.click('text=複製檢查資訊'); info = g.evaluate('window.copied')
     ok('Kobo：檢查資訊有分類數量，沒有書名、作者和帳號', 'Accessibility=6' in info and not any(w in info for w in ('星海', '測試作家', 'secret-user', 'onboard')), info)
     g.click('.card .primary'); g.wait_for_selector('text=匯入完成'); method, path, body = sent[-1]; got = {i['externalId']: i for i in body['items']}
+    ok('匯入：完成後可以補譯者', g.get_attribute('.card >> text=替書補上譯者', 'href') == '/names?fill=translators'); shot('46-匯入完成')
     ok('Kobo：送到自己的平台，只有選的書', (method, path, list(got)) == ('POST', '/import/kobo', ['k1', 'k2', 'k7']), (path, list(got)))
     ok('Kobo：欄位正確', {k: got['k1'][k] for k in ('title', 'authors', 'publisher', 'isbn', 'series', 'seriesNo', 'status', 'finishedOn', 'coverUrl')} == dict(title='星海的盡頭', authors=[dict(name='測試作家', role='著'), dict(name='林靜', role='著')],
        publisher='青空文化', isbn=ISBN, series='星海系列', seriesNo=1.5, status='finished', finishedOn='2026-03-05', coverUrl='https://cdn.kobo.com/book-images/2293d740-178e-4da1-a849-b11d6308fbaa/353/569/90/False/cover.jpg'), got['k1'])
@@ -496,6 +511,32 @@ def test_organize(browser):
     g.goto(URL); g.click('text=篩選'); g.select_option('.filters label:has-text("系列") select', 'none'); g.wait_for_timeout(500)
     ok('篩選：沒有系列的書', g.locator('.shelf .title').all_inner_texts() == ['山徑筆記'] and 'series=none' in queries[-1] and g.locator('.filters label:has-text("系列") option').all_inner_texts()[:2] == ['全部', '沒有系列'], queries[-1])
     ctx.close()
+
+
+def test_translators(browser):
+    """替缺譯者的書補譯者：只有勾選的才寫入"""
+    ctx = browser.new_context(viewport=dict(width=390, height=844), service_workers='block')
+    ctx.route('**/api/**', api); ctx.set_default_timeout(8000); state.pop('filled', None)
+    g = ctx.new_page(); errors = []; g.on('pageerror', lambda e: errors.append(str(e)))
+    fits = lambda: g.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    button = lambda: g.inner_text('.sheet .primary')
+    row = lambda text: g.locator('.fill .checks > li', has_text=text)
+    g.goto(URL + '/names'); g.click('text=替書補上譯者'); g.wait_for_selector('.fill .checks')
+    ok('補譯者：從整理作者打開', 'fill=' in g.url and g.locator('h1').inner_text() == '補譯者' and g.locator('.fill h2').count() == 3)
+    ok('補譯者：只有 ISBN 相同的先勾好', button() == '補上 2 本的譯者' and g.locator('.fill .checks input:checked').count() == 2, button())
+    ok('補譯者：寫出譯者和依據', all(x in row('星海系列').last.inner_text() for x in ('林譯者', '你的藏書', '3 本')) and fits(), row('星海系列').last.inner_text()); g.screenshot(path=str(SHOTS / '55-補譯者.png'), full_page=True)
+    row('書名非常長').locator('input >> nth=0').check(); ok('補譯者：一次勾整個系列', button() == '補上 7 本的譯者', button())
+    row('書名非常長').locator('summary').click(); row('書名非常長').locator('ul input >> nth=1').uncheck()
+    ok('補譯者：可以取消其中一本', button() == '補上 6 本的譯者' and '勾了 4 本' in row('書名非常長').inner_text() and row('書名非常長').locator('input >> nth=0').evaluate('e => e.indeterminate'), button())
+    g.click('[aria-label="照同系列的其他集推測：全部勾選"]'); more = button(); g.click('[aria-label="照同系列的其他集推測：全部取消"]'); ok('補譯者：整段勾選和取消', more == '補上 10 本的譯者' and button() == '補上 2 本的譯者', (more, button()))
+    row('遠方的來信').locator('input').check(); g.click('.sheet .primary'); g.wait_for_selector('text=已補上 3 本的譯者')
+    ok('補譯者：只送出勾選的', sent[-1] == ('POST', '/translators', dict(items=[dict(bookId='t1', names=['林譯者']), dict(bookId='t2', names=['王譯者']), dict(bookId='t3', names=['陳譯者'])])), sent[-1])
+    ok('補譯者：寫入後重新整理清單', g.locator('.fill h2').count() == 1 and g.locator('.sheet').count() == 0)
+    g.go_back(); g.wait_for_selector('.segment.five'); ok('補譯者：上一頁回到整理', 'fill=' not in g.url)
+    g.set_viewport_size(dict(width=320, height=640)); g.goto(URL + '/names?fill=translators'); g.wait_for_selector('.fill .checks'); ok('補譯者：320px 不會橫向捲動', fits())
+    g.set_viewport_size(dict(width=1440, height=900)); g.click('.fill .checks input >> nth=0'); g.wait_for_timeout(300); g.screenshot(path=str(SHOTS / '56-寬補譯者.png'), full_page=True); ok('寬：補譯者', fits() and errors == [], errors)
+    state['filled'] = {h['bookId'] for h in TRANSLATORS}; g.reload(); g.wait_for_selector('text=沒有找到可以補的書'); ok('補譯者：沒有可以補的書', g.locator('.sheet').count() == 0)
+    state.pop('filled'); ctx.close()
 
 
 def test_cover(browser):
@@ -927,6 +968,7 @@ if __name__ == '__main__':
             test_group(browser)
             test_check(browser)
             test_organize(browser)
+            test_translators(browser)
             test_cover(browser)
             test_loading(browser)
             test_import(browser)

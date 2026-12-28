@@ -3,6 +3,7 @@ import { computed, inject, onMounted, reactive, ref, watch, type Ref } from 'vue
 import { useRoute } from 'vue-router'
 import { api, groupLabel, messageOf } from '../api'
 import DockHint from '../components/DockHint.vue'
+import FillTranslators from '../components/FillTranslators.vue'
 import NameEditor from '../components/NameEditor.vue'
 import NamePicker from '../components/NamePicker.vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -16,7 +17,8 @@ import { inGroup } from '../sharing'
 import { mayLeave } from '../unsaved'
 
 const isAdmin = inject<Ref<boolean>>('isAdmin')!
-const tab = ref<'authors' | 'publishers' | 'series' | 'tags' | 'works'>(useRoute().query.tab === 'works' ? 'works' : 'authors')
+const route = useRoute()
+const tab = ref<'authors' | 'publishers' | 'series' | 'tags' | 'works'>(route.query.tab === 'works' ? 'works' : 'authors')
 const tabs = { authors: '作者', publishers: '出版社', series: '系列', tags: '標籤', works: '版本' } as const
 const tabRun = ref(0)
 /** 最寬時編輯畫面不會擋住分類，換分類前先問。取消時重畫，選取的分類才會回到原來那個 */
@@ -83,7 +85,8 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
 </script>
 
 <template>
-  <main class="split" :class="{ picking: picked.size }">
+  <FillTranslators v-if="route.query.fill" />
+  <main v-else class="split" :class="{ picking: picked.size }">
     <PageHeader title="整理" />
     <div :key="tabRun" class="segment five" role="radiogroup" aria-label="類型">
       <label v-for="(label, t) in tabs" :key="t"><input type="radio" name="tab" :checked="tab === t" @change="turn(t)" />{{ label }}</label>
@@ -93,6 +96,7 @@ const group = (clear = false) => act(() => api.groupPublishers([...picked], clea
     <TagNames v-else-if="tab === 'tags'" />
     <template v-else>
       <p class="hint">勾選其實是{{ one }}的名稱，再指定一個代表名稱。點「編輯」可以加上書上沒有的別名，搜尋時用別名也找得到。{{ tab === 'publishers' && isAdmin ? '同一個集團的出版社也在這裡一起勾選。' : '' }}{{ isAdmin ? '你的設定會套用到所有人。' : '你的設定只影響自己。' }}</p>
+      <RouterLink v-if="tab === 'authors'" class="button done" to="/names?fill=translators">替書補上譯者</RouterLink>
       <p v-if="error" role="alert">{{ error }}</p>
 
       <section v-if="grouped.length">

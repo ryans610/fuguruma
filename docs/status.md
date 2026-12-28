@@ -37,6 +37,7 @@ Last updated: 2026-12-28. Update this file whenever something is finished or ver
 
 ## Never verified
 
+- [ ] The list of missing translators (補譯者) on the live site. Measured on 2026-12-28 with the owner's 953 books and the real NCL and 城邦 files, without writing anything: 888 have no translator, 60 match by ISBN, 1 by title and volume, 382 are guesses from other volumes. The matches were read through by hand. Writing is covered by tests with fake data only
 - [ ] Adding a book on the live site with the new data: original title, suggested tag, 限制級, binding, and the translator from the previous volume. Covered by tests with fake data only
 - [ ] Whether the Google Drive authorization lasts beyond 7 days (it expires if the consent screen is still in "Testing"). Check the scheduled backup of 2027-01-03. The schedule itself works, see above
 - [ ] Taking a cover photo on a real iPhone, and the 2K layout on a real screen

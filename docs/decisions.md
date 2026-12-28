@@ -170,6 +170,14 @@ Both were evaluated as a database.
 - It is filled in, not only suggested, and the form says which volume it came from. Changing the series takes it out again. Once the user edits or removes it, the form leaves the authors alone.
 - **Only while adding, never when editing**, so that an existing book does not change unnoticed. Only the exact series or its alias counts, not a main series, because parts of a main series often have different translators.
 
+## Translators for existing books
+
+- **A list to confirm, never written automatically** (整理 → 作者 → 替書補上譯者, also offered after an import that added books). Three groups: same ISBN (ticked beforehand), same title and volume, and a guess from another volume of the series. Books that already have a translator are not touched.
+- **Matching is in `TranslatorMatch` (Core) and runs when the page opens.** It reads the NCL file, the 城邦 catalogue and the user's own books. Nothing is stored, so there is no table and no background work. It takes about 4 seconds with the production limits (0.25 CPU, 512 MB).
+- **A novel and its comic often share a title but not a translator.** The comic artist decides: if the user's book does not list the artist, it is treated as the novel. Without this rule nearly every match by title and volume was wrong in the owner's library.
+- **Another publisher does not count**, because it usually means another translation.
+- Known limit: a suggestion the user does not want is listed again next time.
+
 ## Deployment
 
 ### Azure Container Apps

@@ -14,7 +14,7 @@ NCL is Taiwan's National Central Library (國家圖書館).
 | 城邦 catalogue | Written, tested with the real file | 城邦 and 尖端 books of any year, translators, original titles |
 | Google Books | Written, parser tested with sample data | Covers, older books, foreign books |
 | Open Library | Written, parser tested with sample data | Foreign books |
-| Readmoo library | Written, **never tested with a real account** | Ebooks |
+| Readmoo library | Works with a real account | Ebooks |
 | NCL holdings and NBINet CSV files | In use | More books in Taiwan, and series suggestions |
 | NBINet live lookup | Not built, **needs NCL's permission** | Older books in Taiwan |
 | NDL Search | Not built | Japanese books |
@@ -49,7 +49,7 @@ GitHub's machines can reach both NCL and data.gov.tw. If that ever changes, down
 ## Translators
 
 - **NCL monthly list**: most translated books since 2024 have one. `AuthorText.Parse` finds one in 63,424 of the 63,566 author fields that contain 譯 (2026-12-28).
-- **城邦**: see above. **Readmoo**: imported with its role.
+- **城邦**: see above. **Readmoo**: imported with its role, but it rarely has one, see below.
 - **Google Books and Open Library** do not say who did what. **NBINet and holdings files** almost never list translators.
 - So comics and light novels from 角川, 東立, 青文 and 尖端 before 2024 have no source for the translator. For those the form uses the previous volume in the user's library. In the owner's 26 older translated paper books, 4 were found.
 
@@ -81,6 +81,8 @@ No publicly available API was found. `web/public/readmoo-export.js` reads the li
 | Abandoned, want to read, other | Unread (尚未閱讀) |
 | Borrowed books | Not imported |
 | Box sets (installments) | Series |
+
+Few books have a translator (checked in a real library of 925 books, 2026-12-28): 40 have the role `B06`, all of them were imported, and no contributor lacks a name. Of the other 885, only 6 mention 譯 in the description, in different formats, so the description is not read. The same library also uses `A38` (2 books), which is imported as 著.
 
 The format was worked out with reference to the open source project [tarrragon/book_overview_v1](https://github.com/tarrragon/book_overview_v1), which was tested against the real site on 2026-12-16. If Readmoo changes, check that project for updates first.
 

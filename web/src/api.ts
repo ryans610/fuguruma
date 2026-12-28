@@ -72,6 +72,8 @@ export interface BookInput {
   isbn: string; title: string; authors: Credit[]; publisher: string; series: string; seriesNo: number | null
   pubDate: string; coverUrl: string | null; kind: Kind; platform: string; location: string; status: Status; tags: string[]; aliases: string[]; copyNote: string; share: Share
 }
+/** kind：isbn 是同一個 ISBN，title 是書名和集數相同，guess 是照其他集推測。from 是依據的那本書 */
+export interface TranslatorHint { bookId: string; title: string; series: string | null; seriesNo: number | null; kind: 'isbn' | 'title' | 'guess'; names: string[]; from: string; source: string }
 export interface Named { id: string; name: string }
 /** count 包含底下各層。aliases 是合併進來的舊名稱和自己輸入的別名 */
 export interface SeriesRow extends Named { parentId: string | null; isMain: boolean; count: number; aliases: string[]; shared?: boolean | null }
@@ -151,6 +153,9 @@ export const api = {
   series: () => call<SeriesRow[]>('GET', '/series'),
   /** 自己同系列最接近的前一集的譯者，沒有就是空的 names */
   seriesTranslators: (name: string, no: string | number) => call<{ title: string | null; no: number | null; names: string[] }>('GET', `/series/translators?${new URLSearchParams({ name, ...(no === '' ? {} : { no: String(no) }) })}`),
+  /** 缺譯者的書和建議的譯者，整份書目比對一次，會比較久 */
+  translators: () => call<{ missing: number; items: TranslatorHint[] }>('GET', '/translators'),
+  fillTranslators: (items: { bookId: string; names: string[] }[]) => call<{ updated: number }>('POST', '/translators', { items }),
   groupSeries: (ids: string[], mainName: string | null) => call<void>('POST', '/series/group', { ids, mainName }),
   mergeSeries: (ids: string[], name: string) => call<void>('POST', '/series/merge', { ids, name }),
   editSeries: (id: string, e: Omit<Edit, 'aliases'> & { parentId: string | null; addAliases: string[]; removeAliases: string[]; share: Share }) => call<void>('PUT', `/series/${id}`, e),

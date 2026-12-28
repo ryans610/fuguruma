@@ -130,7 +130,10 @@ async function run() {
       <section v-if="result" class="card" aria-live="polite">
         <p><strong>匯入完成</strong></p>
         <p>新增 {{ result.added }} 本，{{ result.attached }} 本加到已有的書，更新 {{ result.updated }} 本的閱讀狀態<template v-if="result.unchanged">，{{ result.unchanged }} 本沒有變動</template>。</p>
-        <RouterLink class="button primary" to="/names?tab=works">看看有沒有重複的版本</RouterLink>
+        <div class="row wrap">
+          <RouterLink class="button primary" to="/names?tab=works">看看有沒有重複的版本</RouterLink>
+          <RouterLink v-if="result.added" class="button" to="/names?fill=translators">替書補上譯者</RouterLink>
+        </div>
       </section>
       <section v-if="check">
         <button class="quiet" @click="copy('check', JSON.stringify(check, null, 1))">{{ copied === 'check' ? '已複製檢查資訊' : '讀到的書不對？複製檢查資訊' }}</button>
